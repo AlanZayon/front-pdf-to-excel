@@ -57,6 +57,24 @@ export class HistoryService {
     window.URL.revokeObjectURL(url)
   }
 
+  static async downloadMerged(jobIds: string[], fileName = 'LANCAMENTOS.csv'): Promise<void> {
+    const response = await http.post(
+      '/api/download/merge',
+      { jobIds },
+      { withCredentials: true, responseType: 'blob' }
+    )
+
+    const blob = new Blob([response.data], { type: 'text/csv' })
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = fileName
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    window.URL.revokeObjectURL(url)
+  }
+
   static async fetchCsvTextByJobId(jobId: string): Promise<string> {
     const response = await http.get(`/api/download/${jobId}`, {
       withCredentials: true,

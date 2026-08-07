@@ -26,7 +26,7 @@ const router = createRouter({
       path: '/codigo',
       name: 'codigo',
       component: () => import('../interfaces/views/CodigoConta.vue'),
-      meta: { requiresAuth: true }
+      meta: { requiresAuth: true, title: 'Plano de Contas' }
     },
     {
       path: '/landing',
@@ -43,8 +43,7 @@ const router = createRouter({
     {
       path: '/clientes',
       name: 'clientes',
-      component: () => import('../interfaces/views/ClientesView.vue'),
-      meta: { requiresAuth: true }
+      redirect: '/',
     },
     {
       path: '/reset-password',

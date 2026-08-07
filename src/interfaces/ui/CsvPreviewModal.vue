@@ -33,6 +33,7 @@ const {
   filteredRows,
   isDirty,
   isEditing,
+  isPgto,
   rawEditText,
   rawEditError,
   rawDisplayText,
@@ -192,7 +193,9 @@ function handleDiscardEdits() {
           Formato fixo Domínio: Tipo · Data (DDMMAAAA) · Débito · Crédito · Valor · Histórico.
           {{
             isEditing
-              ? 'Altere os campos na tabela ou no texto bruto. Use Visualizar para conferir sem editar.'
+              ? isPgto
+                ? 'Em pagamentos (DAS/DARF), Data e Valor não podem ser alterados. Edite débito, crédito e histórico.'
+                : 'Altere os campos na tabela ou no texto bruto. Use Visualizar para conferir sem editar.'
               : 'Use Editar para corrigir inconsistências antes de baixar o arquivo.'
           }}
         </div>
@@ -300,6 +303,7 @@ function handleDiscardEdits() {
                     </td>
                     <td class="col-date">
                       <input
+                        v-if="!isPgto"
                         class="cell-input cell-input-date"
                         :value="row.dataFormatted"
                         aria-label="Data"
@@ -307,6 +311,9 @@ function handleDiscardEdits() {
                         placeholder="DD/MM/AAAA"
                         @change="onFieldChange(row.lineNumber, 'data', $event)"
                       >
+                      <span v-else class="cell-readonly" title="Data do DAS/DARF não pode ser alterada">{{
+                        row.dataFormatted
+                      }}</span>
                     </td>
                     <td class="col-code">
                       <input
@@ -326,12 +333,16 @@ function handleDiscardEdits() {
                     </td>
                     <td class="col-valor">
                       <input
+                        v-if="!isPgto"
                         class="cell-input cell-input-valor"
                         :value="formatValorForInput(row.valor)"
                         aria-label="Valor"
                         inputmode="decimal"
                         @change="onFieldChange(row.lineNumber, 'valor', $event)"
                       >
+                      <span v-else class="cell-readonly" title="Valor do DAS/DARF não pode ser alterado">{{
+                        row.valorFormatted
+                      }}</span>
                     </td>
                     <td class="col-desc">
                       <input
@@ -396,7 +407,9 @@ function handleDiscardEdits() {
           <p v-else class="raw-meta">
             {{
               isEditing
-                ? 'Edite linha a linha no formato Domínio. Volte para Visualizar para conferir o resultado.'
+                ? isPgto
+                  ? 'Em texto bruto de PGTO, Data e Valor são restaurados automaticamente ao aplicar. Edite os demais campos.'
+                  : 'Edite linha a linha no formato Domínio. Volte para Visualizar para conferir o resultado.'
                 : 'Visualização somente leitura. Clique em Editar para modificar o arquivo.'
             }}
           </p>
@@ -814,6 +827,16 @@ function handleDiscardEdits() {
 
 .cell-input-desc {
   min-width: 180px;
+}
+
+.cell-readonly {
+  display: inline-block;
+  min-width: 96px;
+  padding: 4px 6px;
+  color: inherit;
+  opacity: 0.85;
+  cursor: default;
+  user-select: text;
 }
 
 .col-line {

@@ -1,9 +1,13 @@
 <script lang="ts" setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import AppModal from '../../../ui/AppModal.vue'
 import TransactionGroupRow from './TransactionGroupRow.vue'
 import ClassificationSearch from './ClassificationSearch.vue'
 import IndividualClassificationCard from './IndividualClassificationCard.vue'
+import VirtualTransactionGroups from './VirtualTransactionGroups.vue'
+
+const positiveListRef = ref<InstanceType<typeof VirtualTransactionGroups> | null>(null)
+const negativeListRef = ref<InstanceType<typeof VirtualTransactionGroups> | null>(null)
 
 const props = defineProps<{
   fileName: string
@@ -35,8 +39,8 @@ const props = defineProps<{
   searchResultsNegative: any[]
   batchCodesPositive: { debito: string; credito: string }
   batchCodesNegative: { debito: string; credito: string }
-  bankCodeInput: string
-  selectedBankCode: string
+  codigoGenericoEntrada: string
+  codigoGenericoSaida: string
   isSavingClassification: boolean
   isFormValid: boolean
   shouldFilterOut: (group: any) => boolean
@@ -53,13 +57,14 @@ const props = defineProps<{
 defineEmits<{
   close: []
   save: []
+  savePeriod: []
+  applyGenericCodes: []
   setFilter: [filter: 'all' | 'classified' | 'pending' | 'individual']
   clearDateFilter: []
   toggleDateFilter: []
   applyDateFilter: []
-  filterBanks: []
-  onBankCodeApply: []
-  'update:bankCodeInput': [value: string]
+  'update:codigoGenericoEntrada': [value: string]
+  'update:codigoGenericoSaida': [value: string]
   toggleSearchVisibility: []
   setSearchType: [type: 'description' | 'value']
   'update:searchByDescription': [value: string]
@@ -103,11 +108,21 @@ const filterLabels: Record<typeof props.currentFilter, string> = {
 function scrollToNextPending() {
   const key = props.findFirstPendingGroupKey?.()
   if (!key) return
-  const el = document.querySelector(`[data-group-key="${CSS.escape(key)}"]`)
-  el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  if (el instanceof HTMLElement) {
-    el.querySelector('input')?.focus()
+
+  const inPositive = props.positiveGroups.some((group) => group.descricao === key)
+  if (inPositive) {
+    positiveListRef.value?.scrollToDescricao(key)
+  } else {
+    negativeListRef.value?.scrollToDescricao(key)
   }
+
+  requestAnimationFrame(() => {
+    const el = document.querySelector(`[data-group-key="${CSS.escape(key)}"]`)
+    if (el instanceof HTMLElement) {
+      const input = el.querySelector('input:not([readonly])')
+      if (input instanceof HTMLElement) input.focus()
+    }
+  })
 }
 </script>
 
@@ -161,19 +176,35 @@ function scrollToNextPending() {
           </button>
         </span>
 
-        <div class="clf-bank-inline">
-          <label for="bank-code-unclassified">Cód. não classif.</label>
+        <div class="clf-generic-codes">
+          <label for="clf-generic-entrada">Genérico entrada</label>
           <input
-            id="bank-code-unclassified"
+            id="clf-generic-entrada"
             type="text"
-            maxlength="4"
             inputmode="numeric"
-            :value="bankCodeInput"
-            placeholder="0000"
-            title="Código aplicado automaticamente ao campo bloqueado (débito ou crédito conforme o tipo)"
-            @input="$emit('update:bankCodeInput', ($event.target as HTMLInputElement).value); $emit('filterBanks')"
+            :value="codigoGenericoEntrada"
+            placeholder="Ex.: 1001"
+            title="Código genérico para entradas (lado conta)"
+            @input="$emit('update:codigoGenericoEntrada', ($event.target as HTMLInputElement).value)"
           >
-          <button type="button" class="clf-btn-sm" @click="$emit('onBankCodeApply')">Aplicar</button>
+          <label for="clf-generic-saida">Genérico saída</label>
+          <input
+            id="clf-generic-saida"
+            type="text"
+            inputmode="numeric"
+            :value="codigoGenericoSaida"
+            placeholder="Ex.: 2001"
+            title="Código genérico para saídas (lado conta)"
+            @input="$emit('update:codigoGenericoSaida', ($event.target as HTMLInputElement).value)"
+          >
+          <button
+            type="button"
+            class="clf-btn-sm"
+            title="Preenche códigos vagos com os genéricos informados"
+            @click="$emit('applyGenericCodes')"
+          >
+            Aplicar genéricos
+          </button>
         </div>
       </div>
 
@@ -317,7 +348,6 @@ function scrollToNextPending() {
             :key="`value-${result.transactionKey || idx}`"
             :transaction="result"
             :group="result.groupRef"
-            :selected-bank-code="selectedBankCode"
             :format-currency="formatCurrency"
             show-description
             @save="$emit('saveIndividualClassification', $event)"
@@ -338,35 +368,32 @@ function scrollToNextPending() {
               <h3>Entradas</h3>
               <span class="clf-column-count">{{ positiveGroups.length }} descrições</span>
             </div>
-            <div class="clf-column-list">
-              <div
-                v-for="(group, index) in positiveGroups"
-                :key="`positive-${index}`"
-                :data-group-key="group.descricao"
-              >
-                <TransactionGroupRow
-                  :group="group"
-                  side="positive"
-                  :selected-bank-code="selectedBankCode"
-                  :should-filter-out="shouldFilterOut"
-                  :is-description-classified="isDescriptionClassified"
-                  :is-in-search-results="isInSearchResults"
-                  :has-individual-classifications="hasIndividualClassifications"
-                  :get-individual-classification-count="getIndividualClassificationCount"
-                  :get-status-class="getStatusClass"
-                  :get-status-text="getStatusText"
-                  :format-currency="formatCurrency"
-                  :build-transaction-payload="buildTransactionPayload"
-                  @toggle="$emit('toggleDescription', $event)"
-                  @validate="(g, type) => $emit('validateGroupCode', g, type)"
-                  @debito-focus="(g, event) => $emit('handleGroupDebitoFocus', g, event)"
-                  @credito-focus="(g, event) => $emit('handleGroupCreditoFocus', g, event)"
-                  @save-individual="$emit('saveIndividualClassification', $event)"
-                  @remove-individual="$emit('removeIndividualClassification', $event)"
-                />
-              </div>
-              <div v-if="positiveGroups.length === 0" class="clf-empty">Nenhuma entrada com os filtros atuais.</div>
-            </div>
+            <VirtualTransactionGroups ref="positiveListRef" :groups="positiveGroups" side="positive">
+              <template #default="{ group, index }">
+                <div :data-group-key="group.descricao">
+                  <TransactionGroupRow
+                    :key="`positive-${group.descricao}-${index}`"
+                    :group="group"
+                    side="positive"
+                    :should-filter-out="shouldFilterOut"
+                    :is-description-classified="isDescriptionClassified"
+                    :is-in-search-results="isInSearchResults"
+                    :has-individual-classifications="hasIndividualClassifications"
+                    :get-individual-classification-count="getIndividualClassificationCount"
+                    :get-status-class="getStatusClass"
+                    :get-status-text="getStatusText"
+                    :format-currency="formatCurrency"
+                    :build-transaction-payload="buildTransactionPayload"
+                    @toggle="$emit('toggleDescription', $event)"
+                    @validate="(g, type) => $emit('validateGroupCode', g, type)"
+                    @debito-focus="(g, event) => $emit('handleGroupDebitoFocus', g, event)"
+                    @credito-focus="(g, event) => $emit('handleGroupCreditoFocus', g, event)"
+                    @save-individual="$emit('saveIndividualClassification', $event)"
+                    @remove-individual="$emit('removeIndividualClassification', $event)"
+                  />
+                </div>
+              </template>
+            </VirtualTransactionGroups>
           </section>
 
           <section class="clf-column" aria-label="Saídas">
@@ -374,35 +401,32 @@ function scrollToNextPending() {
               <h3>Saídas</h3>
               <span class="clf-column-count">{{ negativeGroups.length }} descrições</span>
             </div>
-            <div class="clf-column-list">
-              <div
-                v-for="(group, index) in negativeGroups"
-                :key="`negative-${index}`"
-                :data-group-key="group.descricao"
-              >
-                <TransactionGroupRow
-                  :group="group"
-                  side="negative"
-                  :selected-bank-code="selectedBankCode"
-                  :should-filter-out="shouldFilterOut"
-                  :is-description-classified="isDescriptionClassified"
-                  :is-in-search-results="isInSearchResults"
-                  :has-individual-classifications="hasIndividualClassifications"
-                  :get-individual-classification-count="getIndividualClassificationCount"
-                  :get-status-class="getStatusClass"
-                  :get-status-text="getStatusText"
-                  :format-currency="formatCurrency"
-                  :build-transaction-payload="buildTransactionPayload"
-                  @toggle="$emit('toggleDescription', $event)"
-                  @validate="(g, type) => $emit('validateGroupCode', g, type)"
-                  @debito-focus="(g, event) => $emit('handleGroupDebitoFocus', g, event)"
-                  @credito-focus="(g, event) => $emit('handleGroupCreditoFocus', g, event)"
-                  @save-individual="$emit('saveIndividualClassification', $event)"
-                  @remove-individual="$emit('removeIndividualClassification', $event)"
-                />
-              </div>
-              <div v-if="negativeGroups.length === 0" class="clf-empty">Nenhuma saída com os filtros atuais.</div>
-            </div>
+            <VirtualTransactionGroups ref="negativeListRef" :groups="negativeGroups" side="negative">
+              <template #default="{ group, index }">
+                <div :data-group-key="group.descricao">
+                  <TransactionGroupRow
+                    :key="`negative-${group.descricao}-${index}`"
+                    :group="group"
+                    side="negative"
+                    :should-filter-out="shouldFilterOut"
+                    :is-description-classified="isDescriptionClassified"
+                    :is-in-search-results="isInSearchResults"
+                    :has-individual-classifications="hasIndividualClassifications"
+                    :get-individual-classification-count="getIndividualClassificationCount"
+                    :get-status-class="getStatusClass"
+                    :get-status-text="getStatusText"
+                    :format-currency="formatCurrency"
+                    :build-transaction-payload="buildTransactionPayload"
+                    @toggle="$emit('toggleDescription', $event)"
+                    @validate="(g, type) => $emit('validateGroupCode', g, type)"
+                    @debito-focus="(g, event) => $emit('handleGroupDebitoFocus', g, event)"
+                    @credito-focus="(g, event) => $emit('handleGroupCreditoFocus', g, event)"
+                    @save-individual="$emit('saveIndividualClassification', $event)"
+                    @remove-individual="$emit('removeIndividualClassification', $event)"
+                  />
+                </div>
+              </template>
+            </VirtualTransactionGroups>
           </section>
         </div>
 
@@ -421,6 +445,16 @@ function scrollToNextPending() {
         </p>
         <button type="button" class="clf-btn-cancel" :disabled="isSavingClassification" @click="$emit('close')">
           Cancelar
+        </button>
+        <button
+          v-if="dateFilter.isActive"
+          type="button"
+          class="clf-btn-ghost"
+          :disabled="isSavingClassification || !isFormValid"
+          title="Gera o CSV apenas com as classificações do período filtrado"
+          @click="$emit('savePeriod')"
+        >
+          {{ isSavingClassification ? 'Salvando…' : 'CSV só do período' }}
         </button>
         <button
           type="button"

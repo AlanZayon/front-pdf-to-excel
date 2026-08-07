@@ -143,11 +143,10 @@ export function useClassificationDraft(
       }
 
       if (isLegacyDraftPayload(parsed)) {
-        if (groupedTransactions.value.length === 0) {
-          groupedTransactions.value = parsed.groupedTransactions as any[]
-          individualClassifications.value = new Map(parsed.individualClassifications ?? [])
-          return true
-        }
+        // Legacy drafts stored the full tree and can OOM large OFX files.
+        // Drop them and let the user reprocess instead of restoring blindly.
+        sessionStorage.removeItem(fullStorageKey(storageKey.value))
+        return false
       }
 
       return false

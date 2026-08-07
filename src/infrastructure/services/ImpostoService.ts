@@ -24,10 +24,10 @@ export class ImpostoService {
     return this.nameToCodeMap[name];
   }
 
-  static async loadImpostos(_command: LoadImpostosCommand, clienteId?: number | null): Promise<LoadImpostosResult> {
+  static async loadImpostos(_command: LoadImpostosCommand, perfilId?: number | null): Promise<LoadImpostosResult> {
     try {
-      const url = clienteId
-        ? `/api/configuracao/impostos?clienteId=${clienteId}`
+      const url = perfilId
+        ? `/api/configuracao/impostos?perfilId=${perfilId}`
         : '/api/configuracao/impostos'
       const response = await http.get(url, {
         withCredentials: true
@@ -77,7 +77,7 @@ export class ImpostoService {
     }
   }
 
-  static async updateImpostos(command: UpdateImpostosCommand, clienteId?: number | null): Promise<SaveImpostosResult> {
+  static async updateImpostos(command: UpdateImpostosCommand, perfilId?: number | null): Promise<SaveImpostosResult> {
     try {
       if (command.changes.length === 0) {
         return {
@@ -86,8 +86,8 @@ export class ImpostoService {
         };
       }
 
-      const url = clienteId
-        ? `/api/configuracao/impostos?clienteId=${clienteId}`
+      const url = perfilId
+        ? `/api/configuracao/impostos?perfilId=${perfilId}`
         : '/api/configuracao/impostos'
       await http.put(url, command.changes, {
         withCredentials: true

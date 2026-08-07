@@ -26,6 +26,15 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   )
 }
 
+function getInitialFocusTarget(container: HTMLElement): HTMLElement | null {
+  // Prefer chrome controls; avoid scanning thousands of classification inputs on open.
+  return (
+    container.querySelector<HTMLElement>('.clf-icon-close, .close-button, button:not([disabled])') ??
+    getFocusableElements(container)[0] ??
+    null
+  )
+}
+
 function trapFocus(event: KeyboardEvent) {
   if (event.key !== 'Tab' || !panelRef.value) return
 
@@ -58,8 +67,7 @@ watch(
     if (visible) {
       previouslyFocused = document.activeElement as HTMLElement | null
       await nextTick()
-      const focusable = panelRef.value ? getFocusableElements(panelRef.value) : []
-      focusable[0]?.focus()
+      getInitialFocusTarget(panelRef.value as HTMLElement)?.focus()
     } else if (previouslyFocused) {
       previouslyFocused.focus()
       previouslyFocused = null

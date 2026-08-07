@@ -1,15 +1,17 @@
 <script lang="ts" setup>
+import { computed } from 'vue'
 import type { QueueItem } from '../composables/useJobQueue'
 import { getQueuePendingAction } from '../composables/useJobQueue'
 import { truncateFileName } from '../../../../shared/utils/fileDisplay'
 
-defineProps<{
+const props = defineProps<{
   items: QueueItem[]
 }>()
 
 defineEmits<{
   preview: [item: QueueItem]
   download: [item: QueueItem]
+  downloadAll: []
   classify: [item: QueueItem]
   remove: [id: string]
   clearCompleted: []
@@ -22,13 +24,29 @@ const statusLabel: Record<string, string> = {
   failed: 'Falhou',
   pending_classification: 'Classificação pendente',
 }
+
+const completedWithJobId = computed(() =>
+  props.items.filter((item) => item.status === 'completed' && !!item.jobId)
+)
+
+const canDownloadAll = computed(() => completedWithJobId.value.length >= 2)
 </script>
 
 <template>
   <section v-if="items.length > 0" class="job-queue-panel">
     <div class="job-queue-header">
       <h2>Processamentos</h2>
-      <button type="button" class="link-button" @click="$emit('clearCompleted')">Limpar concluídos</button>
+      <div class="job-queue-header-actions">
+        <button
+          v-if="canDownloadAll"
+          type="button"
+          class="link-button download-all"
+          @click="$emit('downloadAll')"
+        >
+          Baixar todos (CSV único)
+        </button>
+        <button type="button" class="link-button" @click="$emit('clearCompleted')">Limpar concluídos</button>
+      </div>
     </div>
 
     <ul class="job-queue-list">
@@ -88,6 +106,18 @@ const statusLabel: Record<string, string> = {
   align-items: center;
   gap: 0.75rem;
   margin-bottom: 0.85rem;
+}
+
+.job-queue-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.link-button.download-all {
+  color: #f9cb28;
+  font-weight: 600;
 }
 
 .job-queue-header h2 {

@@ -262,9 +262,28 @@ export function getTotalPages(totalItems: number, pageSize: number): number {
   return Math.ceil(totalItems / pageSize)
 }
 
+export function isPgtoFileName(fileName?: string): boolean {
+  return !!fileName && fileName.toUpperCase().includes('PGTO')
+}
+
 export function getFileKindLabel(fileName?: string): string {
   if (!fileName) return 'CSV'
-  if (fileName.toUpperCase().includes('PGTO')) return 'PGTO — Pagamentos (PDF)'
+  if (isPgtoFileName(fileName)) return 'PGTO — Pagamentos (PDF)'
   if (fileName.toUpperCase().includes('EXTRATO')) return 'EXTRATO — Movimentação (OFX)'
   return fileName
+}
+
+/** For PGTO previews, keep original Data/Valor when applying raw text edits. */
+export function preservePgtoDataAndValor(
+  editedRows: CsvPreviewRow[],
+  baselineRows: CsvPreviewRow[]
+): CsvPreviewRow[] {
+  return editedRows.map((row, index) => {
+    const baseline = baselineRows[index]
+    if (!baseline) return row
+    return syncCsvPreviewRow(row, {
+      data: baseline.data,
+      valor: baseline.valor,
+    })
+  })
 }

@@ -21,7 +21,9 @@ export type QueueItem = {
   jobId?: string
   message?: string
   uploadResult?: UploadResult
+  /** @deprecated unused — kept for queue item shape compatibility */
   clienteId?: number | null
+  perfilId?: number | null
   cnpj?: string
   bankCode?: string
   proLabore?: { ano: number; valor: number | null; active: boolean }
@@ -36,12 +38,10 @@ export function getUploadBatchLimitMessage(fileCount: number): string | null {
 }
 
 export function getOfxBatchClienteRequiredMessage(
-  files: File[],
-  clienteId: number | null | undefined
+  _files: File[],
+  _clienteId: number | null | undefined
 ): string | null {
-  const hasOfx = files.some((file) => getFileTypeLabel(file) === 'OFX')
-  if (!hasOfx || clienteId) return null
-  return 'Para processar vários OFX em paralelo, selecione um cliente cadastrado. A opção "Padrão do escritório / manual" não é permitida.'
+  return null
 }
 
 export function getQueueOutputFileName(item: QueueItem): string | undefined {
@@ -53,11 +53,7 @@ export function getQueueOutputFileName(item: QueueItem): string | undefined {
 }
 
 export function queueItemNeedsBankData(item: QueueItem): boolean {
-  return (
-    item.fileType === 'OFX' &&
-    item.status === 'pending_classification' &&
-    (!item.cnpj || !item.bankCode)
-  )
+  return item.fileType === 'OFX' && (!item.cnpj || !item.bankCode) && !item.uploadResult
 }
 
 export function queueItemNeedsClassification(item: QueueItem): boolean {
@@ -98,6 +94,7 @@ export function useJobQueue() {
     files: File[],
     options?: {
       clienteId?: number | null
+      perfilId?: number | null
       cnpj?: string
       bankCode?: string
       proLabore?: QueueItem['proLabore']
@@ -113,7 +110,8 @@ export function useJobQueue() {
         fileName: file.name,
         fileType: getFileTypeLabel(file),
         status: 'pending',
-        clienteId: options?.clienteId,
+        clienteId: options?.clienteId ?? null,
+        perfilId: options?.perfilId ?? null,
         cnpj: options?.cnpj,
         bankCode: options?.bankCode,
         proLabore: options?.proLabore,
@@ -152,7 +150,7 @@ export function useJobQueue() {
       item.proLabore?.active
         ? { ano: item.proLabore.ano, valor: item.proLabore.valor }
         : undefined,
-      item.clienteId
+      item.perfilId ?? null
     )
 
     const result = await UploadService.execute(command)

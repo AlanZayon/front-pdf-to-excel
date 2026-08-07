@@ -89,7 +89,7 @@ export function useUploadWorkflow(proLabore: ProLaboreConfig) {
     return true
   }
 
-  const handleUpload = async (options?: { clienteId?: number | null }): Promise<'pdf_done' | 'ofx_bank_modal' | 'error'> => {
+  const handleUpload = async (options?: { perfilId?: number | null }): Promise<'pdf_done' | 'ofx_bank_modal' | 'error'> => {
     if (!file.value || !canProcessFile.value) return 'error'
 
     isLoading.value = true
@@ -105,7 +105,7 @@ export function useUploadWorkflow(proLabore: ProLaboreConfig) {
           proLabore.active.value
             ? { ano: proLabore.year.value, valor: proLabore.parsedValue.value }
             : undefined,
-          options?.clienteId ?? null
+          options?.perfilId ?? null
         )
         const result = await UploadService.execute(command)
 

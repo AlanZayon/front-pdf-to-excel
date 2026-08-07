@@ -29,14 +29,8 @@
           <svg class="user-menu-icon" viewBox="0 0 24 24">
             <path d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M18,20H6V4H13V9H18V20Z" />
           </svg>
-          CÓD.IMPOSTO
+          PLANO DE CONTAS
           <span v-if="taxCodesIncomplete" class="item-badge">!</span>
-        </button>
-        <button class="user-menu-item" type="button" role="menuitem" @click="router.push('/clientes'); showUserMenu = false">
-          <svg class="user-menu-icon" viewBox="0 0 24 24">
-            <path d="M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z" />
-          </svg>
-          CLIENTES
         </button>
         <button class="user-menu-item" type="button" role="menuitem" @click="router.push('/descricoes'); showUserMenu = false">
           <svg class="user-menu-icon" viewBox="0 0 24 24">
@@ -64,13 +58,16 @@
 
       <form class="upload-form" @submit.prevent>
         <div class="cliente-select-row">
-          <label for="upload-cliente">Cliente:</label>
-          <ClienteSearchSelect
-            v-model="selectedClienteId"
-            input-id="upload-cliente"
-            @select="applyClienteContext"
-          />
-          <p v-if="selectedClienteHint" class="cliente-queue-hint">{{ selectedClienteHint }}</p>
+          <label for="upload-perfil">Plano de Contas:</label>
+          <select
+            id="upload-perfil"
+            v-model.number="selectedPerfilId"
+            class="perfil-select"
+          >
+            <option v-for="perfil in perfis" :key="perfil.id" :value="perfil.id">
+              {{ perfil.nome }}{{ perfil.isDefault ? ' (padrão)' : '' }}
+            </option>
+          </select>
         </div>
 
         <UploadDropzone
@@ -106,6 +103,7 @@
           :items="queueItems"
           @preview="onQueuePreview"
           @download="onQueueDownload"
+          @download-all="onQueueDownloadAll"
           @classify="onQueueClassify"
           @remove="removeQueueItem"
           @clear-completed="clearQueueCompleted"
@@ -149,7 +147,7 @@
           type="button"
           class="upload-button"
           :disabled="!canProcessFile"
-          @click="handleUpload({ clienteId: selectedClienteId })"
+          @click="handleUpload({ perfilId: selectedPerfilId })"
         >
           <svg class="download-icon" viewBox="0 0 24 24">
             <path d="M19,13H13V19H11V13H5V11H13V5H13V11H19V13Z" />
@@ -221,7 +219,6 @@
       :file-name="modalFileName"
       :bank-code="bankCode"
       :cnpj="cnpj"
-      :selected-cliente-id="selectedClienteId"
       :is-processing="isProcessingOfx"
       :is-form-valid="isBankFormValid"
       :validation-errors="bankValidationErrors"
@@ -232,8 +229,8 @@
       @confirm="proceedWithOfxProcessing"
       @update:bank-code="bankCode = $event"
       @update:cnpj="cnpj = $event"
-      @update:selected-cliente-id="onBankClienteSelected"
-      @select-cliente="onBankClienteContext"
+      @update:date-filter-start="dateFilter.startDate = $event"
+      @update:date-filter-end="dateFilter.endDate = $event"
       @toggle-date-filter="toggleDateFilterVisibility"
       @apply-date-filter="applyDateFilter"
       @clear-date-filter="clearDateFilter"
@@ -274,8 +271,8 @@
       :search-results-negative="searchResultsNegative"
       :batch-codes-positive="batchCodesPositive"
       :batch-codes-negative="batchCodesNegative"
-      :bank-code-input="bankCodeInput"
-      :selected-bank-code="selectedBankCode"
+      :codigo-generico-entrada="codigoGenericoEntrada"
+      :codigo-generico-saida="codigoGenericoSaida"
       :is-saving-classification="isSavingClassification"
       :is-form-valid="isFormValid"
       :should-filter-out="shouldFilterOut"
@@ -289,13 +286,14 @@
       :build-transaction-payload="buildTransactionPayload"
       @close="closeClassificationModal"
       @save="saveClassification"
+      @save-period="saveClassification"
+      @apply-generic-codes="applyGenericCodes"
       @set-filter="setFilter"
       @clear-date-filter="clearDateFilter"
       @toggle-date-filter="toggleDateFilterVisibility"
       @apply-date-filter="applyDateFilter"
-      @filter-banks="filterBanks"
-      @on-bank-code-apply="onBankCodeApply"
-      @update:bank-code-input="bankCodeInput = $event"
+      @update:codigo-generico-entrada="codigoGenericoEntrada = $event"
+      @update:codigo-generico-saida="codigoGenericoSaida = $event"
       @toggle-search-visibility="toggleSearchVisibility"
       @set-search-type="setSearchType"
       @update:search-by-description="searchByDescription = $event"
@@ -317,7 +315,7 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, computed, onMounted, watch, defineAsyncComponent } from 'vue'
+import { ref, computed, onMounted, defineAsyncComponent, markRaw, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { UploadCommand } from '../../application/commands/UploadCommand'
 import { UploadService } from '../../infrastructure/services/UploadService'
@@ -327,7 +325,6 @@ import ProLaboreFields from './upload/components/ProLaboreFields.vue'
 import UploadDropzone from './upload/components/UploadDropzone.vue'
 import BankModal from './upload/components/BankModal.vue'
 import JobQueuePanel from './upload/components/JobQueuePanel.vue'
-import ClienteSearchSelect from './upload/components/ClienteSearchSelect.vue'
 import ClassificationModal from './upload/components/ClassificationModal.vue'
 import JourneyStepper from '../ui/JourneyStepper.vue'
 import OnboardingBanner from '../ui/OnboardingBanner.vue'
@@ -346,14 +343,13 @@ import { useConversionHistory } from '../../shared/composables/useConversionHist
 import { notifySuccess, notifyInfo, notifyError } from '../../shared/composables/useToast'
 import { getDownloadButtonLabel, formatSuccessMessage } from '../../shared/utils/downloadLabels'
 import { mapApiErrorToUserMessage } from '../../shared/utils/errorMessages'
-import { ClienteService, type Cliente } from '../../infrastructure/services/ClienteService'
+import { PerfilService, type PerfilPlanoContas } from '../../infrastructure/services/PerfilService'
 import { HistoryService } from '../../infrastructure/services/HistoryService'
 import {
   useJobQueue,
   type QueueItem,
   getUploadBatchLimitMessage,
   getQueueOutputFileName,
-  getOfxBatchClienteRequiredMessage,
   queueItemNeedsBankData,
   queueItemNeedsClassification,
 } from './upload/composables/useJobQueue'
@@ -409,21 +405,42 @@ const csvPreviewFileName = ref<string | undefined>()
 const csvPreviewJobId = ref<string | undefined>()
 const draftRestored = ref(false)
 const classificationPaused = ref(false)
-const selectedClienteId = ref<number | null>(null)
+const selectedPerfilId = ref<number | null>(null)
+const perfis = ref<PerfilPlanoContas[]>([])
+const codigoGenericoEntrada = ref('')
+const codigoGenericoSaida = ref('')
 const activeQueueItemId = ref<string | null>(null)
 const {
   items: queueItems,
   enqueueFiles,
   updateOfxContext,
   completeQueueItem,
-  applyClienteToWaitingOfxItems,
   removeItem: removeQueueItem,
   clearCompleted: clearQueueCompleted,
 } = useJobQueue()
 
+function formatCnpjDisplay(cnpj: string): string {
+  const digits = cnpj.replace(/\D/g, '')
+  if (digits.length !== 14) return cnpj
+  return digits.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
+}
+
 onMounted(async () => {
   authStore.markPageReady()
-  const impostosResult = await ImpostoService.loadImpostos(new LoadImpostosCommand())
+
+  try {
+    perfis.value = await PerfilService.list()
+    const defaultPerfil = perfis.value.find((p) => p.isDefault) ?? perfis.value[0]
+    selectedPerfilId.value = defaultPerfil?.id ?? null
+  } catch {
+    perfis.value = []
+    selectedPerfilId.value = null
+  }
+
+  const impostosResult = await ImpostoService.loadImpostos(
+    new LoadImpostosCommand(),
+    selectedPerfilId.value
+  )
   if (!impostosResult.success || !impostosResult.data?.taxCodes) {
     taxCodesIncomplete.value = true
     return
@@ -508,49 +525,10 @@ const {
 })
 
 const showClassificationModal = ref(false)
-const ofxResponse = ref<any>(null)
+const ofxResponse = shallowRef<any>(null)
 const isProcessingOfx = ref(false)
 const cnpj = ref('')
 const bankCode = ref('')
-
-function applyClienteContext(cliente: Cliente | null) {
-  if (!cliente) return
-
-  cnpj.value = ClienteService.formatCnpj(cliente.cnpj)
-  bankCode.value = cliente.codigoBancoPadrao
-    ? String(cliente.codigoBancoPadrao).padStart(4, '0')
-    : ''
-
-  if (!cliente.cnpj || !cliente.codigoBancoPadrao) return
-
-  applyClienteToWaitingOfxItems(
-    cliente.id,
-    cliente.cnpj,
-    String(cliente.codigoBancoPadrao).padStart(4, '0')
-  )
-}
-
-async function applyClienteById(clienteId: number | null) {
-  if (!clienteId) return
-  const cliente = await ClienteService.getById(clienteId)
-  if (cliente) applyClienteContext(cliente)
-}
-
-watch(showBankDataModal, (visible) => {
-  if (visible && selectedClienteId.value) {
-    void applyClienteById(selectedClienteId.value)
-  }
-})
-
-const selectedClienteHint = computed(() => {
-  if (queueItems.value.some(queueItemNeedsBankData)) {
-    return 'Há OFX na fila aguardando CNPJ e banco — selecione um cliente cadastrado para preencher automaticamente.'
-  }
-  if (selectedClienteId.value) {
-    return 'Cliente selecionado — será usado nos próximos uploads e nos OFX pendentes na fila.'
-  }
-  return 'Para enviar vários OFX de uma vez, selecione um cliente cadastrado (não use "Padrão do escritório / manual").'
-})
 
 const cnpjFormatted = computed(() => cnpj.value.replace(/\D/g, ''))
 
@@ -574,13 +552,13 @@ const classificationStorageKey = computed(() => {
 let resetClassificationStateFn = () => {}
 let clearClassificationDraftFn = () => {}
 
-const resetWorkflowState = (options?: { preserveProLabore?: boolean; preserveCliente?: boolean }) => {
+const resetWorkflowState = (options?: { preserveProLabore?: boolean; preserveBankData?: boolean }) => {
   resetUploadState(options)
   resetClassificationStateFn()
   showClassificationModal.value = false
   ofxResponse.value = null
   isProcessingOfx.value = false
-  if (!options?.preserveCliente) {
+  if (!options?.preserveBankData) {
     cnpj.value = ''
     bankCode.value = ''
   }
@@ -656,9 +634,7 @@ const {
   currentFilter,
   currentSearchType,
   showSearchSection,
-  bankCodeInput,
   availableBanks,
-  selectedBankCode,
   positiveGroups,
   negativeGroups,
   filteredGroupedTransactions,
@@ -692,11 +668,10 @@ const {
   isDescriptionClassified,
   hasIndividualClassifications,
   getIndividualClassificationCount,
-  filterBanks,
-  onBankCodeApply,
   setSearchType,
   clearCurrentSearch,
   toggleSearchVisibility,
+  applyGenericCodes,
   saveClassification,
 } = useClassification({
   ofxResponse,
@@ -704,6 +679,8 @@ const {
   dateFilter,
   filterTransactionsByDate,
   onSaved: onClassificationSaved,
+  codigoGenericoEntrada,
+  codigoGenericoSaida,
 })
 
 const { restoreDraft, clearDraft: clearClassificationDraft } = useClassificationDraft(
@@ -767,17 +744,6 @@ const previewFileName = computed(() => {
   }
   return undefined
 })
-
-const onBankClienteSelected = (id: number | null) => {
-  selectedClienteId.value = id
-}
-
-const onBankClienteContext = (cliente: Cliente | null) => {
-  selectedClienteId.value = cliente?.id ?? null
-  if (cliente) {
-    applyClienteContext(cliente)
-  }
-}
 
 function prepareClassificationGroupsFromOfxResult(result: OfxResult) {
   if (!result.success || result.type !== 'ofx' || result.status !== 'pending_classification') return
@@ -904,6 +870,22 @@ const onQueueDownload = async (item: QueueItem) => {
   }
 }
 
+const onQueueDownloadAll = async () => {
+  const jobIds = queueItems.value
+    .filter((item) => item.status === 'completed' && item.jobId)
+    .map((item) => item.jobId!)
+  if (jobIds.length < 2) {
+    notifyInfo('É necessário pelo menos 2 arquivos concluídos para baixar tudo em um CSV.')
+    return
+  }
+  try {
+    await HistoryService.downloadMerged(jobIds)
+    notifySuccess('CSV único baixado com sucesso.')
+  } catch {
+    notifyError('Erro ao mesclar e baixar os CSVs.')
+  }
+}
+
 const onQueuePreview = (item: QueueItem) => {
   const output = getQueueOutputFileName(item)
   if (!output) return
@@ -935,13 +917,8 @@ function closeCsvPreview() {
 
 const openQueueBankModal = (item: QueueItem) => {
   activeQueueItemId.value = item.id
-  selectedClienteId.value = item.clienteId ?? null
-  if (item.clienteId) {
-    void applyClienteById(item.clienteId)
-  } else {
-    cnpj.value = item.cnpj ? ClienteService.formatCnpj(item.cnpj) : ''
-    bankCode.value = item.bankCode ?? ''
-  }
+  cnpj.value = item.cnpj ? formatCnpjDisplay(item.cnpj) : ''
+  bankCode.value = item.bankCode ?? ''
   showBankDataModal.value = true
 }
 
@@ -950,11 +927,10 @@ const openQueueClassificationModal = (item: QueueItem) => {
 
   activeQueueItemId.value = item.id
   setFile(item.file)
-  cnpj.value = item.cnpj ? ClienteService.formatCnpj(item.cnpj) : ''
+  cnpj.value = item.cnpj ? formatCnpjDisplay(item.cnpj) : ''
   bankCode.value = item.bankCode ?? ''
-  selectedClienteId.value = item.clienteId ?? null
   resetClassificationState()
-  ofxResponse.value = item.uploadResult
+  ofxResponse.value = markRaw(item.uploadResult)
   prepareClassificationGroupsFromOfxResult(item.uploadResult as OfxResult)
 
   if (restoreDraft()) {
@@ -984,27 +960,8 @@ const enqueueSelectedFiles = (files: File[]) => {
     return
   }
 
-  const clienteRequiredMessage = getOfxBatchClienteRequiredMessage(files, selectedClienteId.value)
-  if (clienteRequiredMessage) {
-    notifyError(clienteRequiredMessage)
-    return
-  }
-
-  void enqueueSelectedFilesWithCliente(files)
-}
-
-async function enqueueSelectedFilesWithCliente(files: File[]) {
-  let cliente: Cliente | null = null
-  if (selectedClienteId.value) {
-    cliente = await ClienteService.getById(selectedClienteId.value)
-  }
-
   const message = enqueueFiles(files, {
-    clienteId: selectedClienteId.value,
-    cnpj: cliente?.cnpj,
-    bankCode: cliente?.codigoBancoPadrao
-      ? String(cliente.codigoBancoPadrao).padStart(4, '0')
-      : undefined,
+    perfilId: selectedPerfilId.value,
     proLabore: {
       active: proLaboreActive.value,
       ano: proLaboreYear.value,
@@ -1013,11 +970,6 @@ async function enqueueSelectedFilesWithCliente(files: File[]) {
   })
   if (message) {
     notifyError(message)
-    return
-  }
-
-  if (cliente) {
-    applyClienteContext(cliente)
   }
 }
 
@@ -1037,11 +989,8 @@ const onFileChange = (event: Event) => {
     return
   }
 
-  resetWorkflowState({ preserveProLabore: true, preserveCliente: true })
+  resetWorkflowState({ preserveProLabore: true, preserveBankData: true })
   setFile(files[0])
-  if (selectedClienteId.value) {
-    void applyClienteById(selectedClienteId.value)
-  }
 }
 
 const onDrop = (event: DragEvent) => {
@@ -1055,11 +1004,8 @@ const onDrop = (event: DragEvent) => {
     return
   }
 
-  resetWorkflowState({ preserveProLabore: true, preserveCliente: true })
+  resetWorkflowState({ preserveProLabore: true, preserveBankData: true })
   setFile(files[0])
-  if (selectedClienteId.value) {
-    void applyClienteById(selectedClienteId.value)
-  }
 }
 
 const triggerFileInput = () => {
@@ -1134,8 +1080,7 @@ const proceedWithOfxProcessing = async (): Promise<void> => {
     updateOfxContext(
       activeQueueItemId.value,
       cnpjFormatted.value,
-      bankCode.value.replace(/\D/g, ''),
-      selectedClienteId.value
+      bankCode.value.replace(/\D/g, '')
     )
     showBankDataModal.value = false
     activeQueueItemId.value = null
@@ -1173,7 +1118,7 @@ const proceedWithOfxProcessing = async (): Promise<void> => {
     bankCode.value.replace(/\D/g, ''),
     dateFilterData,
     undefined,
-    selectedClienteId.value
+    selectedPerfilId.value
   )
 
   try {
@@ -1204,7 +1149,7 @@ const proceedWithOfxProcessing = async (): Promise<void> => {
 
     if (result.success && result.type === 'ofx') {
       if (result.status === 'pending_classification') {
-        ofxResponse.value = result
+        ofxResponse.value = markRaw(result)
         prepareClassificationGroupsFromOfxResult(result)
         if (restoreDraft()) {
           draftRestored.value = true
@@ -1279,7 +1224,8 @@ const proceedWithOfxProcessing = async (): Promise<void> => {
   text-transform: uppercase;
 }
 
-.cliente-select-row select {
+.cliente-select-row select,
+.perfil-select {
   padding: 0.65rem;
   border-radius: 4px;
   border: 1px solid #444;

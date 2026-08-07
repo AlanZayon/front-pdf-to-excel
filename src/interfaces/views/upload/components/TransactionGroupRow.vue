@@ -5,7 +5,6 @@ import IndividualClassificationCard from './IndividualClassificationCard.vue'
 const props = defineProps<{
   group: any
   side: 'positive' | 'negative'
-  selectedBankCode: string
   shouldFilterOut: (group: any) => boolean
   isDescriptionClassified: (group: any) => boolean
   isInSearchResults: (group: any) => boolean
@@ -28,6 +27,24 @@ defineEmits<{
 
 const hasMultipleTransactions = computed(() => props.group.transacoesDetalhadas.length > 1)
 
+const groupDateRangeLabel = computed(() => {
+  const dates = (props.group.transacoesDetalhadas || [])
+    .map((t: any) => t.data)
+    .filter((d: string | undefined): d is string => !!d)
+  if (dates.length === 0) return ''
+  if (dates.length === 1) return dates[0]
+  const sorted = [...dates].sort((a, b) => {
+    const parse = (s: string) => {
+      const [d, m, y] = s.split('/').map(Number)
+      return new Date(y, m - 1, d).getTime()
+    }
+    return parse(a) - parse(b)
+  })
+  const min = sorted[0]
+  const max = sorted[sorted.length - 1]
+  return min === max ? min : `${min} – ${max}`
+})
+
 const hasSingleIndividualClassification = computed(
   () =>
     props.group.transacoesDetalhadas.length === 1 &&
@@ -36,22 +53,12 @@ const hasSingleIndividualClassification = computed(
 
 const isDebitoReadonly = computed(() => {
   if (props.side === 'positive') return true
-
-  return (
-    props.group.debitoLocked ||
-    (props.selectedBankCode !== '' && props.group.total >= 0) ||
-    hasSingleIndividualClassification.value
-  )
+  return props.group.debitoLocked || hasSingleIndividualClassification.value
 })
 
 const isCreditoReadonly = computed(() => {
   if (props.side === 'negative') return true
-
-  return (
-    props.group.creditoLocked ||
-    (props.selectedBankCode !== '' && props.group.total < 0) ||
-    hasSingleIndividualClassification.value
-  )
+  return props.group.creditoLocked || hasSingleIndividualClassification.value
 })
 </script>
 
@@ -100,6 +107,7 @@ const isCreditoReadonly = computed(() => {
       <div class="description-main">
         <span class="description-text">{{ group.descricao }}</span>
         <div class="description-meta">
+          <span v-if="groupDateRangeLabel" class="group-date-range">{{ groupDateRangeLabel }}</span>
           <span class="transaction-count-badge-header">
             {{ group.transacoesDetalhadas.length }} transação(ões)
           </span>
@@ -158,7 +166,6 @@ const isCreditoReadonly = computed(() => {
           :key="transacao.transactionKey || i"
           :transaction="buildTransactionPayload(transacao, group)"
           :group="group"
-          :selected-bank-code="selectedBankCode"
           :format-currency="formatCurrency"
           @save="$emit('saveIndividual', $event)"
           @remove="$emit('removeIndividual', $event)"

@@ -2,7 +2,7 @@ import { ref, computed, watch, type Ref } from 'vue'
 import { UploadService } from '../../../../infrastructure/services/UploadService'
 import { ImpostoService } from '../../../../infrastructure/services/ImpostoService'
 import type { UploadResult } from '../../../../domain/models/UploadResult'
-import { notifyError, notifySuccess } from '../../../../shared/composables/useToast'
+import { notifyError, notifySuccess, notifyInfo } from '../../../../shared/composables/useToast'
 import { useDebouncedRef } from '../../../../shared/composables/useDebouncedRef'
 import { groupTransactionsByDescription as buildTransactionGroups } from './useTransactionGroups'
 
@@ -18,6 +18,8 @@ export function useClassification(options: {
   dateFilter: Ref<DateFilterState>
   filterTransactionsByDate: (items: any[]) => any[]
   onSaved: (result: UploadResult) => void
+  codigoGenericoEntrada?: Ref<string>
+  codigoGenericoSaida?: Ref<string>
 }) {
   const groupedTransactions = ref<any[]>([])
   const individualClassifications = ref<Map<string, any>>(new Map())
@@ -35,12 +37,7 @@ export function useClassification(options: {
   const currentFilter = ref<'all' | 'classified' | 'pending' | 'individual'>('all')
   const currentSearchType = ref<'description' | 'value'>('description')
   const showSearchSection = ref(false)
-
-  const bankCodeInput = ref('')
-  const showBankDropdown = ref(false)
-  const filteredBanks = ref<any[]>([])
   const availableBanks = ref<any[]>([])
-  const selectedBankCode = ref('')
 
   const setGroupsFromTransactions = (transactions: any[]) => {
     groupedTransactions.value = buildTransactionGroups(transactions, individualClassifications.value)
@@ -57,11 +54,7 @@ export function useClassification(options: {
     batchCodesNegative.value = { debito: '', credito: '' }
     currentFilter.value = 'all'
     currentSearchType.value = 'description'
-    bankCodeInput.value = ''
-    selectedBankCode.value = ''
     availableBanks.value = []
-    filteredBanks.value = []
-    showBankDropdown.value = false
   }
 
   const isDescriptionClassified = (group: any) => {
@@ -316,13 +309,20 @@ export function useClassification(options: {
         if (Math.abs(transactionValueInCents) === Math.abs(searchValueInCents)) {
           const transKey = transacao.transactionKey
           const individualClass = individualClassifications.value.get(transKey)
+          const bankCode = group.codigosBanco?.[0]
+          const codigoDebito =
+            individualClass?.codigoDebito ||
+            (transacao.valor >= 0 && bankCode != null ? String(bankCode) : '')
+          const codigoCredito =
+            individualClass?.codigoCredito ||
+            (transacao.valor < 0 && bankCode != null ? String(bankCode) : '')
           results.push({
             descricao: group.descricao,
             data: transacao.data,
             valor: transacao.valor,
             transactionKey: transKey,
-            codigoDebito: individualClass?.codigoDebito || '',
-            codigoCredito: individualClass?.codigoCredito || '',
+            codigoDebito,
+            codigoCredito,
             hasIndividualClassification: individualClassifications.value.has(transKey),
             isClassificacaoIndividual: individualClassifications.value.has(transKey),
             groupRef: group,
@@ -362,10 +362,10 @@ export function useClassification(options: {
     targetGroups.forEach((group) => {
       if (type === 'positive') {
         group.codigoCredito = codes.credito
-        if (!group.codigoDebito) group.codigoDebito = selectedBankCode.value
+        if (codes.debito) group.codigoDebito = codes.debito
       } else {
         group.codigoDebito = codes.debito
-        if (!group.codigoCredito) group.codigoCredito = selectedBankCode.value
+        if (codes.credito) group.codigoCredito = codes.credito
       }
       group.debitoError = ''
       group.creditoError = ''
@@ -502,21 +502,6 @@ export function useClassification(options: {
     groupRef: group,
   })
 
-  const applyBankCodeToGroups = () => {
-    if (!selectedBankCode.value) return
-
-    groupedTransactions.value.forEach((group) => {
-      if (group.total >= 0 && group.codigoCredito === '') {
-        group.codigoCredito = selectedBankCode.value.toString()
-      } else if (group.total < 0 && group.codigoDebito === '') {
-        group.codigoDebito = selectedBankCode.value.toString()
-      }
-
-      if (group.codigoDebito) validateGroupCode(group, 'debito')
-      if (group.codigoCredito) validateGroupCode(group, 'credito')
-    })
-  }
-
   const toggleDescription = (group: any) => {
     group.expanded = !group.expanded
   }
@@ -530,51 +515,18 @@ export function useClassification(options: {
   })
 
   const handleGroupDebitoFocus = (group: any, event: FocusEvent) => {
-    if (group.debitoLocked || (selectedBankCode.value !== '' && group.total >= 0)) {
+    if (group.debitoLocked) {
       ;(event.target as HTMLInputElement).blur()
     }
   }
 
   const handleGroupCreditoFocus = (group: any, event: FocusEvent) => {
-    if (group.creditoLocked || (selectedBankCode.value !== '' && group.total < 0)) {
+    if (group.creditoLocked) {
       ;(event.target as HTMLInputElement).blur()
     }
   }
 
   const isInSearchResults = (group: any) => searchResults.value.includes(group)
-
-  const filterBanks = () => {
-    if (!bankCodeInput.value.trim()) {
-      filteredBanks.value = availableBanks.value
-      return
-    }
-
-    const searchTerm = bankCodeInput.value.toLowerCase()
-    filteredBanks.value = availableBanks.value.filter(
-      (bank) =>
-        String(bank.code).toLowerCase().includes(searchTerm) ||
-        String(bank.name).toLowerCase().includes(searchTerm)
-    )
-  }
-
-  const onBankCodeApply = () => {
-    setTimeout(() => {
-      showBankDropdown.value = false
-
-      if (/^\d+$/.test(bankCodeInput.value)) {
-        const bank = availableBanks.value.find((b) => b.code === bankCodeInput.value)
-        if (bank) {
-          selectedBankCode.value = bank.code
-          bankCodeInput.value = `${bank.code} - ${bank.name}`
-        } else {
-          selectedBankCode.value = bankCodeInput.value
-        }
-      } else if (bankCodeInput.value.includes(' - ')) {
-        const parts = bankCodeInput.value.split(' - ')
-        if (parts.length > 0) selectedBankCode.value = parts[0]
-      }
-    }, 200)
-  }
 
   const setSearchType = (type: 'description' | 'value') => {
     currentSearchType.value = type
@@ -608,6 +560,36 @@ export function useClassification(options: {
 
   const toggleSearchVisibility = () => {
     showSearchSection.value = !showSearchSection.value
+  }
+
+  const applyGenericCodes = () => {
+    const entrada = (options.codigoGenericoEntrada?.value || '').trim()
+    const saida = (options.codigoGenericoSaida?.value || '').trim()
+    if (!entrada && !saida) {
+      notifyError('Informe os códigos genéricos de entrada e/ou saída neste modal.')
+      return
+    }
+
+    let applied = 0
+    for (const group of groupedTransactions.value) {
+      const isEntrada = group.total >= 0
+      if (isEntrada) {
+        // Lado conta = crédito; banco já preenche débito
+        if (entrada && !(group.codigoCredito || '').trim()) {
+          group.codigoCredito = entrada
+          applied++
+        }
+      } else if (saida && !(group.codigoDebito || '').trim()) {
+        group.codigoDebito = saida
+        applied++
+      }
+    }
+
+    if (applied === 0) {
+      notifyInfo('Nenhum código vago para preencher com os genéricos.')
+      return
+    }
+    notifySuccess(`${applied} grupo(s) preenchidos com códigos genéricos.`)
   }
 
   const saveClassification = async () => {
@@ -760,8 +742,6 @@ export function useClassification(options: {
       notifyError('Erro ao salvar classificação. Tente novamente.')
     } finally {
       isSavingClassification.value = false
-      selectedBankCode.value = ''
-      bankCodeInput.value = ''
     }
   }
 
@@ -782,30 +762,13 @@ export function useClassification(options: {
           group.transacoesDetalhadas.length === 1 &&
           group.transacoesDetalhadas[0].isClassificacaoIndividual === true
         ) {
-          validateGroupCode(group, 'debito')
-          validateGroupCode(group, 'credito')
+          if (group.debitoError) group.debitoError = ''
+          if (group.creditoError) group.creditoError = ''
         }
       })
     },
-    { deep: true }
+    { deep: true, flush: 'post' }
   )
-
-  watch(valueSearchResults, (newResults) => {
-    newResults.forEach((result) => {
-      if (result.groupRef?.codigosBanco?.length > 0) {
-        if (result.valor < 0) result.codigoCredito = result.groupRef.codigosBanco[0]
-        else result.codigoDebito = result.groupRef.codigosBanco[0]
-      }
-    })
-  }, { deep: true })
-
-  watch(selectedBankCode, (newCode) => {
-    if (newCode) applyBankCodeToGroups()
-  })
-
-  watch(availableBanks, (newBanks) => {
-    filteredBanks.value = newBanks
-  }, { immediate: true })
 
   return {
     groupedTransactions,
@@ -820,11 +783,7 @@ export function useClassification(options: {
     currentFilter,
     currentSearchType,
     showSearchSection,
-    bankCodeInput,
-    showBankDropdown,
-    filteredBanks,
     availableBanks,
-    selectedBankCode,
     positiveGroups,
     negativeGroups,
     filteredGroupedTransactions,
@@ -859,11 +818,10 @@ export function useClassification(options: {
     isDescriptionClassified,
     hasIndividualClassifications,
     getIndividualClassificationCount,
-    filterBanks,
-    onBankCodeApply,
     setSearchType,
     clearCurrentSearch,
     toggleSearchVisibility,
+    applyGenericCodes,
     saveClassification,
   }
 }

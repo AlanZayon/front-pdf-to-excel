@@ -45,13 +45,13 @@ describe('useJobQueue helpers', () => {
     expect(getQueuePendingAction(item)).toBe('classify')
   })
 
-  it('requires cliente for batch OFX uploads', () => {
+  it('does not require cliente for batch OFX uploads', () => {
     const files = [
       new File(['ofx'], 'a.ofx'),
       new File(['ofx'], 'b.ofx'),
     ]
 
-    expect(getOfxBatchClienteRequiredMessage(files, null)).toContain('Padrão do escritório')
+    expect(getOfxBatchClienteRequiredMessage(files, null)).toBeNull()
     expect(getOfxBatchClienteRequiredMessage(files, 1)).toBeNull()
     expect(getOfxBatchClienteRequiredMessage([new File(['pdf'], 'a.pdf')], null)).toBeNull()
   })

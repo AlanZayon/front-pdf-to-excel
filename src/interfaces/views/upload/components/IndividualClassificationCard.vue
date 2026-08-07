@@ -16,7 +16,6 @@ export type IndividualTransactionPayload = {
 const props = defineProps<{
   transaction: IndividualTransactionPayload
   group?: any
-  selectedBankCode: string
   formatCurrency: (value: number) => string
   showDescription?: boolean
 }>()
@@ -36,8 +35,8 @@ const isPositive = computed(() => props.transaction.valor >= 0)
 const isDebitoReadonly = computed(() => isPositive.value)
 const isCreditoReadonly = computed(() => !isPositive.value)
 
-const groupDebito = computed(() => props.group?.codigoDebito || props.selectedBankCode || '—')
-const groupCredito = computed(() => props.group?.codigoCredito || props.selectedBankCode || '—')
+const groupDebito = computed(() => props.group?.codigoDebito || '—')
+const groupCredito = computed(() => props.group?.codigoCredito || '—')
 
 const canSave = computed(
   () => localDebito.value.trim() !== '' && localCredito.value.trim() !== '' && !debitoError.value && !creditoError.value
@@ -51,12 +50,8 @@ function initDraft() {
     return
   }
 
-  const bank = props.selectedBankCode || ''
-  localDebito.value = props.group?.codigoDebito || (isPositive.value ? bank : props.group?.codigoDebito || bank)
-  localCredito.value = props.group?.codigoCredito || (!isPositive.value ? bank : props.group?.codigoCredito || bank)
-
-  if (isPositive.value && !localDebito.value) localDebito.value = bank
-  if (!isPositive.value && !localCredito.value) localCredito.value = bank
+  localDebito.value = props.group?.codigoDebito || t.codigoDebito || ''
+  localCredito.value = props.group?.codigoCredito || t.codigoCredito || ''
 }
 
 function validateField(type: 'debito' | 'credito') {

@@ -48,8 +48,6 @@ export class UploadService {
 
     const headers: Record<string, string> = {
 
-      'Content-Type': 'multipart/form-data',
-
       'CNPJ': command.cnpj || '',
 
       'CodigoBanco': command.bankCode || '',
@@ -58,8 +56,8 @@ export class UploadService {
 
     }
 
-    if (command.clienteId) {
-      headers['ClienteId'] = String(command.clienteId)
+    if (command.perfilId) {
+      headers['PerfilId'] = String(command.perfilId)
     }
 
 

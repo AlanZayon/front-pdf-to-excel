@@ -13,6 +13,8 @@ import {
   syncCsvPreviewRow,
   parseValorInput,
   normalizeDominioDataInput,
+  isPgtoFileName,
+  preservePgtoDataAndValor,
   type CsvPreviewRow,
   type CsvPreviewSummary,
   type CsvPreviewViewMode,
@@ -39,6 +41,7 @@ export function useCsvPreview(options: {
   const page = ref(1)
   const pageSize = ref(DEFAULT_PAGE_SIZE)
 
+  const isPgto = computed(() => isPgtoFileName(options.fileName.value))
   const filteredRows = computed(() => filterCsvRows(rows.value, searchQuery.value))
   const summary = computed<CsvPreviewSummary>(() => summarizeCsvRows(rows.value))
   const filteredSummary = computed(() => summarizeCsvRows(filteredRows.value))
@@ -46,6 +49,10 @@ export function useCsvPreview(options: {
   const paginatedRows = computed(() => paginateRows(filteredRows.value, page.value, pageSize.value))
 
   const exportText = computed(() => rowsToCsvText(rows.value))
+  const baselineRows = computed(() => {
+    const parsed = parseDominioCsv(baselineExportText.value)
+    return parsed
+  })
 
   const isDirty = computed(() => {
     if (!isEditing.value) return exportText.value !== baselineExportText.value
@@ -120,6 +127,9 @@ export function useCsvPreview(options: {
     const index = rows.value.findIndex((row) => row.lineNumber === lineNumber)
     if (index === -1) return
 
+    // DAS/DARF (PGTO): data and valor must stay as extracted from the PDF.
+    if (isPgto.value && (field === 'data' || field === 'valor')) return
+
     let patch: Partial<Pick<CsvPreviewRow, EditableCsvField>> = {}
 
     if (field === 'valor') {
@@ -146,7 +156,10 @@ export function useCsvPreview(options: {
     }
 
     rawEditError.value = ''
-    rows.value = result.rows
+    rows.value = isPgto.value
+      ? preservePgtoDataAndValor(result.rows, baselineRows.value)
+      : result.rows
+    rawEditText.value = rowsToCsvText(rows.value)
     return true
   }
 
@@ -208,7 +221,9 @@ export function useCsvPreview(options: {
         return null
       }
       rawEditError.value = ''
-      rows.value = result.rows
+      rows.value = isPgto.value
+        ? preservePgtoDataAndValor(result.rows, baselineRows.value)
+        : result.rows
       rawEditText.value = rowsToCsvText(rows.value)
       return rawEditText.value
     }
@@ -253,6 +268,7 @@ export function useCsvPreview(options: {
     displayRangeLabel,
     isDirty,
     isEditing,
+    isPgto,
     rawDisplayText,
     loadPreview,
     updateRowField,

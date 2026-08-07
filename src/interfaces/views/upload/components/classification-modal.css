@@ -180,22 +180,22 @@
   color: #ff4d4d;
 }
 
-.clf-bank-inline {
+.clf-generic-codes {
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  margin-left: auto;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
-.clf-bank-inline label {
+.clf-generic-codes label {
   font-size: 0.72rem;
   font-weight: 600;
   color: #888;
   white-space: nowrap;
 }
 
-.clf-bank-inline input {
+.clf-generic-codes input {
   width: 64px;
   padding: 0.4rem 0.5rem;
   border-radius: 6px;
@@ -207,7 +207,7 @@
   font-family: inherit;
 }
 
-.clf-bank-inline input:focus {
+.clf-generic-codes input:focus {
   outline: none;
   border-color: #f9cb28;
   box-shadow: 0 0 0 2px rgba(249, 203, 40, 0.2);
@@ -487,10 +487,17 @@
 .clf-main {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   padding: 1rem 1.35rem;
   scrollbar-width: thin;
   scrollbar-color: #f9cb28 #1a1a1a;
+}
+
+.clf-main:has(.clf-results-header),
+.clf-main:has(.clf-empty:only-child) {
+  overflow-y: auto;
 }
 
 .clf-main::-webkit-scrollbar {
@@ -506,7 +513,9 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 1rem;
-  align-items: start;
+  align-items: stretch;
+  min-height: 0;
+  flex: 1;
 }
 
 .clf-column {
@@ -514,6 +523,7 @@
   flex-direction: column;
   gap: 0.65rem;
   min-width: 0;
+  min-height: 0;
 }
 
 .clf-column-header {
@@ -870,10 +880,11 @@
     margin-left: 0;
   }
 
-  .clf-bank-inline {
+  .clf-generic-codes {
     width: 100%;
     margin-left: 0;
     justify-content: flex-end;
+    flex-wrap: wrap;
   }
 
   .clf-footer {

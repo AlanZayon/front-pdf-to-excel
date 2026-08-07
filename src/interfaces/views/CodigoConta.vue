@@ -7,8 +7,8 @@
 
         <!-- Cabeçalho da Página -->
         <div class="page-header">
-            <h1>CÓDIGOS DE CONTA</h1>
-            <p class="page-subtitle">CONFIGURAÇÃO DOS TIPOS DE IMPOSTO</p>
+            <h1>PLANO DE CONTAS</h1>
+            <p class="page-subtitle">PERFIS E CÓDIGOS CONTÁBEIS DOS IMPOSTOS</p>
         </div>
 
         <!-- Loading State melhorado -->
@@ -20,20 +20,23 @@
                     <div class="spinner-circle"></div>
                     <div class="spinner-circle"></div>
                 </div>
-                <p class="loading-text">Carregando códigos de conta...</p>
+                <p class="loading-text">Carregando plano de contas...</p>
                 <p class="loading-subtext">Isso pode levar alguns instantes</p>
             </div>
         </div>
 
-        <!-- Tabela de Códigos de Conta -->
-        <div v-if="!isLoading" class="client-selector">
-          <label for="cliente-select">Configurar códigos para:</label>
-          <select id="cliente-select" v-model="selectedClienteId" @change="onClienteChange">
-            <option :value="null">Padrão do escritório</option>
-            <option v-for="cliente in clientes" :key="cliente.id" :value="cliente.id">
-              {{ cliente.razaoSocial }}
+        <!-- Seletor de perfis -->
+        <div v-if="!isLoading" class="client-selector perfil-toolbar">
+          <label for="perfil-select">Perfil:</label>
+          <select id="perfil-select" v-model="selectedPerfilId" @change="onPerfilChange">
+            <option v-for="perfil in perfis" :key="perfil.id" :value="perfil.id">
+              {{ perfil.nome }}{{ perfil.isDefault ? ' (padrão)' : '' }}
             </option>
           </select>
+          <button type="button" class="perfil-btn" @click="criarPerfil">Novo</button>
+          <button type="button" class="perfil-btn" :disabled="!selectedPerfilId" @click="renomearPerfil">Renomear</button>
+          <button type="button" class="perfil-btn" :disabled="!selectedPerfilId" @click="definirPadrao">Definir padrão</button>
+          <button type="button" class="perfil-btn danger" :disabled="!selectedPerfilId || perfis.length <= 1" @click="removerPerfil">Excluir</button>
         </div>
 
         <TaxCodeEditor
@@ -75,9 +78,10 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { ImpostoService } from '../../infrastructure/services/ImpostoService';
+import { PerfilService, type PerfilPlanoContas } from '../../infrastructure/services/PerfilService';
 import { LoadImpostosCommand } from '../../application/commands/LoadImpostosCommand';
 import { UpdateImpostosCommand } from '../../application/commands/UpdateImpostosCommand';
 import type { TaxCodes } from '../../application/interfaces/TaxCodes';
@@ -86,7 +90,6 @@ import { useAuthStore } from '../../stores/authStore'
 import TaxCodeEditor from '../ui/TaxCodeEditor.vue'
 import { LINKED_TAXES } from '../../shared/composables/useTaxCodeLinkage';
 import { notifyError, notifySuccess } from '../../shared/composables/useToast';
-import { ClienteService, type Cliente } from '../../infrastructure/services/ClienteService';
 
 const router = useRouter();
 const route = useRoute();
@@ -94,10 +97,12 @@ const authStore = useAuthStore()
 
 onMounted(async () => {
     authStore.markPageReady()
-    await loadClientes()
-    const queryClienteId = Number(route.query.clienteId)
-    if (Number.isFinite(queryClienteId) && clientes.value.some((cliente) => cliente.id === queryClienteId)) {
-        selectedClienteId.value = queryClienteId
+    await loadPerfis()
+    const queryPerfilId = Number(route.query.perfilId)
+    if (Number.isFinite(queryPerfilId) && perfis.value.some((p) => p.id === queryPerfilId)) {
+        selectedPerfilId.value = queryPerfilId
+    } else {
+        selectedPerfilId.value = perfis.value.find((p) => p.isDefault)?.id ?? perfis.value[0]?.id ?? null
     }
     await loadTaxCodes();
 })
@@ -109,12 +114,79 @@ const taxTypes = ref<ImpostoDto[]>([]);
 const isSaving = ref(false);
 const isLoading = ref(true);
 const showSkipWarning = ref(false);
-const clientes = ref<Cliente[]>([]);
-const selectedClienteId = ref<number | null>(null);
+const perfis = ref<PerfilPlanoContas[]>([]);
+const selectedPerfilId = ref<number | null>(null);
 
-const onClienteChange = async () => {
+const selectedPerfil = computed(() => perfis.value.find((p) => p.id === selectedPerfilId.value) ?? null);
+
+const onPerfilChange = async () => {
     await loadTaxCodes();
 };
+
+const loadPerfis = async () => {
+    try {
+        perfis.value = await PerfilService.list();
+    } catch {
+        perfis.value = [];
+    }
+};
+
+const criarPerfil = async () => {
+    const nome = window.prompt('Nome do novo perfil:')
+    if (!nome?.trim()) return
+    try {
+        const criado = await PerfilService.create(nome.trim(), selectedPerfilId.value)
+        await loadPerfis()
+        selectedPerfilId.value = criado.id
+        await loadTaxCodes()
+        notifySuccess('Perfil criado.')
+    } catch (error) {
+        notifyError(error instanceof Error ? error.message : 'Erro ao criar perfil')
+    }
+}
+
+const renomearPerfil = async () => {
+    if (!selectedPerfilId.value || !selectedPerfil.value) return
+    const nome = window.prompt('Novo nome do perfil:', selectedPerfil.value.nome)
+    if (!nome?.trim()) return
+    try {
+        await PerfilService.update(selectedPerfilId.value, {
+            nome: nome.trim(),
+        })
+        await loadPerfis()
+        notifySuccess('Perfil renomeado.')
+    } catch (error) {
+        notifyError(error instanceof Error ? error.message : 'Erro ao renomear perfil')
+    }
+}
+
+const definirPadrao = async () => {
+    if (!selectedPerfilId.value || !selectedPerfil.value) return
+    try {
+        await PerfilService.update(selectedPerfilId.value, {
+            nome: selectedPerfil.value.nome,
+            isDefault: true,
+        })
+        await loadPerfis()
+        notifySuccess('Perfil definido como padrão.')
+    } catch (error) {
+        notifyError(error instanceof Error ? error.message : 'Erro ao definir padrão')
+    }
+}
+
+const removerPerfil = async () => {
+    if (!selectedPerfilId.value) return
+    if (!window.confirm('Excluir este perfil? Os códigos associados serão removidos.')) return
+    try {
+        await PerfilService.remove(selectedPerfilId.value)
+        await loadPerfis()
+        selectedPerfilId.value = perfis.value.find((p) => p.isDefault)?.id ?? perfis.value[0]?.id ?? null
+        await loadTaxCodes()
+        notifySuccess('Perfil removido.')
+    } catch (error: any) {
+        notifyError(error?.response?.data ?? error?.message ?? 'Erro ao remover perfil')
+    }
+}
 
 const confirmAdvance = () => {
     const hasConfiguredCodes = Object.values(taxCodes.value).some(
@@ -136,20 +208,11 @@ const advanceWithoutSaving = () => {
     router.push('/');
 };
 
-const loadClientes = async () => {
-    try {
-        const result = await ClienteService.list(undefined, 1, 100);
-        clientes.value = result.items;
-    } catch {
-        clientes.value = [];
-    }
-};
-
 const loadTaxCodes = async () => {
     try {
         isLoading.value = true;
         const command = LoadImpostosCommand.create();
-        const result = await ImpostoService.loadImpostos(command, selectedClienteId.value);
+        const result = await ImpostoService.loadImpostos(command, selectedPerfilId.value);
 
         if (!result.success) {
             throw new Error(result.message);
@@ -249,7 +312,7 @@ const saveAccountCodes = async () => {
         console.log('Enviando alterações:', modifiedChanges); // Para debug
 
         const command = UpdateImpostosCommand.create(modifiedChanges);
-        const result = await ImpostoService.updateImpostos(command, selectedClienteId.value);
+        const result = await ImpostoService.updateImpostos(command, selectedPerfilId.value);
 
         if (!result.success) {
             throw new Error(result.message);
@@ -298,6 +361,29 @@ const cancel = () => {
     flex-direction: column;
     gap: 0.5rem;
     max-width: 420px;
+}
+
+.perfil-toolbar {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    max-width: 100%;
+    gap: 0.75rem;
+}
+
+.perfil-btn {
+    padding: 0.45rem 0.75rem;
+    border-radius: 4px;
+    border: 1px solid #444;
+    background: #1a1a1a;
+    color: #eee;
+    cursor: pointer;
+    font-size: 0.8rem;
+}
+
+.perfil-btn.danger {
+    border-color: #a33;
+    color: #ff8a80;
 }
 
 .client-selector label {

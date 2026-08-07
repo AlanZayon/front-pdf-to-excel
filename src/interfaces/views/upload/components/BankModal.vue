@@ -1,14 +1,11 @@
 <script lang="ts" setup>
 import { vMaska } from 'maska/vue'
-import type { Cliente } from '../../../../infrastructure/services/ClienteService'
-import ClienteSearchSelect from './ClienteSearchSelect.vue'
 
 defineProps<{
   visible: boolean
   fileName: string
   bankCode: string
   cnpj: string
-  selectedClienteId: number | null
   isProcessing: boolean
   isFormValid: boolean
   validationErrors?: string[]
@@ -22,8 +19,8 @@ defineEmits<{
   confirm: []
   'update:bankCode': [value: string]
   'update:cnpj': [value: string]
-  'update:selectedClienteId': [value: number | null]
-  selectCliente: [cliente: Cliente | null]
+  'update:dateFilterStart': [value: string]
+  'update:dateFilterEnd': [value: string]
   toggleDateFilter: []
   applyDateFilter: []
   clearDateFilter: []
@@ -56,19 +53,8 @@ defineSlots<{
 
         <div class="bank-fields">
           <div class="input-group">
-            <label for="bank-modal-cliente">Cliente cadastrado:</label>
-            <ClienteSearchSelect
-              :model-value="selectedClienteId"
-              input-id="bank-modal-cliente"
-              default-label="Selecionar manualmente"
-              @update:model-value="$emit('update:selectedClienteId', $event)"
-              @select="$emit('selectCliente', $event)"
-            />
-          </div>
-          <div class="input-group">
             <label>Código do Banco:</label>
             <input
-              :key="`bank-code-${selectedClienteId ?? 'manual'}`"
               type="text"
               :value="bankCode"
               v-maska="'####'"
@@ -80,7 +66,6 @@ defineSlots<{
           <div class="input-group">
             <label>CNPJ:</label>
             <input
-              :key="`cnpj-${selectedClienteId ?? 'manual'}`"
               type="text"
               :value="cnpj"
               v-maska="'##.###.###/####-##'"
@@ -104,11 +89,21 @@ defineSlots<{
           <div v-if="showDateFilter" class="date-filter-controls">
             <div class="date-input-group">
               <label>Data Inicial:</label>
-              <input v-model="dateFilter.startDate" type="date" class="date-input">
+              <input
+                type="date"
+                class="date-input"
+                :value="dateFilter.startDate"
+                @input="$emit('update:dateFilterStart', ($event.target as HTMLInputElement).value)"
+              >
             </div>
             <div class="date-input-group">
               <label>Data Final:</label>
-              <input v-model="dateFilter.endDate" type="date" class="date-input">
+              <input
+                type="date"
+                class="date-input"
+                :value="dateFilter.endDate"
+                @input="$emit('update:dateFilterEnd', ($event.target as HTMLInputElement).value)"
+              >
             </div>
             <div class="date-filter-actions">
               <button
