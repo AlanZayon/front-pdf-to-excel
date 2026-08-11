@@ -5,6 +5,8 @@
   width: min(98vw, 1480px);
   max-width: 1480px;
   height: 100%;
+  max-height: 100%;
+  min-height: 0;
   background: linear-gradient(160deg, #1c1c1c 0%, #0a0a0a 100%);
   border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -483,7 +485,7 @@
   color: #ff4d4d;
 }
 
-/* Main scroll area */
+/* Main scroll area — must stay above footer (flex child with min-height: 0) */
 .clf-main {
   flex: 1;
   min-height: 0;
@@ -516,6 +518,7 @@
   align-items: stretch;
   min-height: 0;
   flex: 1;
+  overflow: hidden;
 }
 
 .clf-column {
@@ -524,6 +527,7 @@
   gap: 0.65rem;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
 }
 
 .clf-column-header {
@@ -537,6 +541,7 @@
   top: 0;
   z-index: 2;
   backdrop-filter: blur(8px);
+  flex-shrink: 0;
 }
 
 .clf-column-header.income {
@@ -616,7 +621,7 @@
   line-height: 1.45;
 }
 
-/* Footer sticky */
+/* Footer sticky — stays above list content */
 .clf-footer {
   display: flex;
   flex-wrap: wrap;
@@ -625,8 +630,10 @@
   gap: 0.65rem 1rem;
   padding: 0.85rem 1.35rem;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(15, 15, 15, 0.95);
+  background: #121212;
   flex-shrink: 0;
+  position: relative;
+  z-index: 20;
 }
 
 .clf-save-hint {
@@ -755,6 +762,8 @@
   padding: 0.75rem 0.85rem;
   border-radius: 8px 8px 0 0;
   background: rgba(0, 0, 0, 0.15);
+  cursor: pointer;
+  user-select: none;
 }
 
 .clf-modal .description-text {
@@ -833,6 +842,93 @@
 
 .clf-modal .expand-hint {
   font-size: 0.65rem;
+}
+
+.clf-modal .transactions-details {
+  position: relative;
+  z-index: 1;
+  margin-top: 0.35rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(40, 40, 40, 0.85);
+  border-radius: 0 0 8px 8px;
+  padding: 0.65rem 0.75rem 0.85rem;
+}
+
+.clf-modal .description-group.is-expanded {
+  border-color: rgba(249, 203, 40, 0.45);
+}
+
+.clf-modal .transactions-error,
+.clf-modal .transactions-empty {
+  color: #ff8a80;
+  font-size: 0.78rem;
+  margin: 0.35rem 0 0;
+}
+
+/* Focus mode: descriptions fill the modal */
+.clf-modal--focus-descriptions .clf-header {
+  padding: 0.65rem 1rem;
+  align-items: center;
+}
+
+.clf-modal--focus-descriptions .clf-title {
+  font-size: 1.25rem;
+  letter-spacing: 1px;
+}
+
+.clf-modal--focus-descriptions .clf-progress-label {
+  display: none;
+}
+
+.clf-modal--focus-descriptions .clf-toolbar {
+  padding: 0.45rem 1rem;
+  gap: 0.5rem;
+}
+
+.clf-modal--focus-descriptions .clf-stats-row {
+  display: none;
+}
+
+.clf-modal--focus-descriptions .clf-main {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0.65rem 1rem 0.5rem;
+}
+
+.clf-modal--focus-descriptions .clf-columns {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  overflow: hidden;
+}
+
+.clf-modal--focus-descriptions .clf-column {
+  min-height: 0;
+  height: auto;
+  overflow: hidden;
+}
+
+.clf-modal--focus-descriptions .clf-footer {
+  padding: 0.55rem 1rem;
+  z-index: 20;
+}
+
+.clf-modal--focus-descriptions .clf-footer-hint,
+.clf-modal--focus-descriptions .clf-save-hint {
+  font-size: 0.72rem;
+}
+
+.clf-focus-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.clf-focus-toggle svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
 }
 
 @media (max-width: 1100px) {

@@ -1,16 +1,21 @@
-import { ref, computed, watch, type Ref } from 'vue'
+import { ref, shallowRef, computed, watch, type Ref } from 'vue'
 import { UploadService } from '../../../../infrastructure/services/UploadService'
 import { ImpostoService } from '../../../../infrastructure/services/ImpostoService'
 import type { UploadResult } from '../../../../domain/models/UploadResult'
 import { notifyError, notifySuccess, notifyInfo } from '../../../../shared/composables/useToast'
 import { useDebouncedRef } from '../../../../shared/composables/useDebouncedRef'
-import { groupTransactionsByDescription as buildTransactionGroups } from './useTransactionGroups'
+import {
+  groupTransactionsByDescription as buildTransactionGroups,
+  buildGroupsFromPendingSlim,
+} from './useTransactionGroups'
 
 type DateFilterState = {
   startDate: string
   endDate: string
   isActive: boolean
 }
+
+const NON_VIRTUALIZED_WARN_THRESHOLD = 2000
 
 export function useClassification(options: {
   ofxResponse: Ref<any>
@@ -21,9 +26,11 @@ export function useClassification(options: {
   codigoGenericoEntrada?: Ref<string>
   codigoGenericoSaida?: Ref<string>
 }) {
-  const groupedTransactions = ref<any[]>([])
+  const groupedTransactions = shallowRef<any[]>([])
   const individualClassifications = ref<Map<string, any>>(new Map())
   const isSavingClassification = ref(false)
+  const usesSlimContract = ref(false)
+  let groupsUpdateTimer: ReturnType<typeof setTimeout> | undefined
 
   const searchByDescription = ref('')
   const searchByValue = ref('')
@@ -38,14 +45,61 @@ export function useClassification(options: {
   const currentSearchType = ref<'description' | 'value'>('description')
   const showSearchSection = ref(false)
   const availableBanks = ref<any[]>([])
+  /** Expand state kept outside shallow group objects so the row UI always updates. */
+  const expandedGroupIds = ref<Record<string, boolean>>({})
+
+  const groupExpandId = (group: any) =>
+    String(group?.key || `${group?.descricao || ''}|${group?.tipo || ''}`)
+
+  const isGroupExpanded = (group: any) => !!expandedGroupIds.value[groupExpandId(group)]
+
+  const setGroupExpanded = (group: any, expanded: boolean) => {
+    const id = groupExpandId(group)
+    if (!id) return
+    if (!!expandedGroupIds.value[id] === expanded) {
+      group.expanded = expanded
+      return
+    }
+    if (expanded) {
+      expandedGroupIds.value = { ...expandedGroupIds.value, [id]: true }
+      group.expanded = true
+      return
+    }
+    const next = { ...expandedGroupIds.value }
+    delete next[id]
+    expandedGroupIds.value = next
+    group.expanded = false
+  }
+
+  const triggerGroupsUpdate = (immediate = false) => {
+    const flush = () => {
+      groupsUpdateTimer = undefined
+      groupedTransactions.value = groupedTransactions.value.slice()
+    }
+    if (immediate) {
+      if (groupsUpdateTimer) clearTimeout(groupsUpdateTimer)
+      flush()
+      return
+    }
+    if (groupsUpdateTimer) clearTimeout(groupsUpdateTimer)
+    groupsUpdateTimer = setTimeout(flush, 120)
+  }
 
   const setGroupsFromTransactions = (transactions: any[]) => {
+    usesSlimContract.value = false
     groupedTransactions.value = buildTransactionGroups(transactions, individualClassifications.value)
+  }
+
+  const setGroupsFromPendingSlim = (pendingGroups: any[]) => {
+    usesSlimContract.value = true
+    groupedTransactions.value = buildGroupsFromPendingSlim(pendingGroups, individualClassifications.value)
   }
 
   const resetClassificationState = () => {
     groupedTransactions.value = []
     individualClassifications.value.clear()
+    expandedGroupIds.value = {}
+    usesSlimContract.value = false
     searchByDescription.value = ''
     searchByValue.value = ''
     searchResults.value = []
@@ -58,36 +112,24 @@ export function useClassification(options: {
   }
 
   const isDescriptionClassified = (group: any) => {
-    if (group.transacoesDetalhadas.length === 1 && group.transacoesDetalhadas[0].hasIndividualClassification) {
+    if (
+      Array.isArray(group.transacoesDetalhadas) &&
+      group.transacoesDetalhadas.length === 1 &&
+      group.transacoesDetalhadas[0].hasIndividualClassification
+    ) {
       return true
     }
     return !!group.codigoDebito && !!group.codigoCredito
   }
 
   const hasIndividualClassifications = (group: any) =>
+    Array.isArray(group.transacoesDetalhadas) &&
     group.transacoesDetalhadas.some((transacao: any) => transacao.hasIndividualClassification)
 
   const getIndividualClassificationCount = (group: any) =>
-    group.transacoesDetalhadas.filter((transacao: any) => transacao.hasIndividualClassification).length
-
-  const filteredGroupedTransactions = computed(() => {
-    let filtered = groupedTransactions.value
-
-    if (currentFilter.value === 'classified') {
-      filtered = filtered.filter((group) => isDescriptionClassified(group))
-    } else if (currentFilter.value === 'pending') {
-      filtered = filtered.filter((group) => !isDescriptionClassified(group))
-    } else if (currentFilter.value === 'individual') {
-      filtered = filtered.filter((group) => hasIndividualClassifications(group))
-    }
-
-    if (searchByDescription.value) {
-      const searchTerm = debouncedSearchDescription.value.toLowerCase()
-      filtered = filtered.filter((group) => group.descricao.toLowerCase().includes(searchTerm))
-    }
-
-    return filtered
-  })
+    Array.isArray(group.transacoesDetalhadas)
+      ? group.transacoesDetalhadas.filter((transacao: any) => transacao.hasIndividualClassification).length
+      : 0
 
   const filterGroupsByDate = (groups: any[]) => {
     const parseBrDate = (dateStr: string): Date => {
@@ -107,7 +149,13 @@ export function useClassification(options: {
 
     return groups
       .map((group) => {
-        const filteredTransacoesDetalhadas = group.transacoesDetalhadas.filter((transacao: any) => {
+        if (group.slim && (!group.transacoesDetalhadas || group.transacoesDetalhadas.length === 0)) {
+          const sample = parseBrDate(group.sampleDate || '')
+          if (isNaN(sample.getTime()) || (sample >= startDate && sample <= endDate)) return group
+          return null
+        }
+
+        const filteredTransacoesDetalhadas = (group.transacoesDetalhadas || []).filter((transacao: any) => {
           const transactionDate = parseBrDate(transacao.data)
           return transactionDate >= startDate && transactionDate <= endDate
         })
@@ -123,6 +171,25 @@ export function useClassification(options: {
       })
       .filter((group) => group !== null)
   }
+
+  const filteredGroupedTransactions = computed(() => {
+    let filtered = groupedTransactions.value
+
+    if (currentFilter.value === 'classified') {
+      filtered = filtered.filter((group) => isDescriptionClassified(group))
+    } else if (currentFilter.value === 'pending') {
+      filtered = filtered.filter((group) => !isDescriptionClassified(group))
+    } else if (currentFilter.value === 'individual') {
+      filtered = filtered.filter((group) => hasIndividualClassifications(group))
+    }
+
+    if (searchByDescription.value) {
+      const searchTerm = debouncedSearchDescription.value.toLowerCase()
+      filtered = filtered.filter((group) => group.descricao.toLowerCase().includes(searchTerm))
+    }
+
+    return filtered
+  })
 
   const positiveGroups = computed(() => {
     const filtered = filteredGroupedTransactions.value.filter((group) => group.total >= 0)
@@ -176,6 +243,24 @@ export function useClassification(options: {
 
   const totalGroupsCount = computed(() => groupedTransactions.value.length)
 
+  const groupTransactionCount = (group: any) => {
+    if (typeof group.count === 'number' && group.count > 0) return group.count
+    if (Array.isArray(group.transacoesDetalhadas) && group.transacoesDetalhadas.length > 0) {
+      return group.transacoesDetalhadas.length
+    }
+    if (Array.isArray(group.transacoes) && group.transacoes.length > 0) {
+      return group.transacoes.length
+    }
+    return 1
+  }
+
+  const totalTransactionsCount = computed(() => {
+    const fromStats = options.ofxResponse.value?.stats?.totalTx
+    if (typeof fromStats === 'number' && fromStats > 0) return fromStats
+
+    return groupedTransactions.value.reduce((sum, group) => sum + groupTransactionCount(group), 0)
+  })
+
   const classificationProgressPercent = computed(() => {
     const total = totalGroupsCount.value
     if (total === 0) return 0
@@ -210,6 +295,14 @@ export function useClassification(options: {
   const searchResultsNegative = computed(() => searchResults.value.filter((group) => group.total < 0))
 
   const setFilter = (filter: 'all' | 'classified' | 'pending' | 'individual') => {
+    if (
+      filter === 'individual' &&
+      groupedTransactions.value.length > NON_VIRTUALIZED_WARN_THRESHOLD
+    ) {
+      notifyInfo(
+        `Há ${groupedTransactions.value.length} grupos. O filtro individual pode ficar lento; prefira genéricos ou busca por descrição.`
+      )
+    }
     currentFilter.value = filter
   }
 
@@ -232,6 +325,7 @@ export function useClassification(options: {
       group.transacoesDetalhadas[0].isClassificacaoIndividual === true
     ) {
       group[errorField] = ''
+      triggerGroupsUpdate()
       return true
     }
 
@@ -239,15 +333,18 @@ export function useClassification(options: {
 
     if (!code || code.trim() === '') {
       group[errorField] = 'Código é obrigatório'
+      triggerGroupsUpdate()
       return false
     }
 
     if (!/^\d+$/.test(code)) {
       group[errorField] = 'Apenas números são permitidos'
+      triggerGroupsUpdate()
       return false
     }
 
     group[errorField] = ''
+    triggerGroupsUpdate()
     return true
   }
 
@@ -258,7 +355,7 @@ export function useClassification(options: {
 
     return (
       groupsToValidate.every((group) => {
-        if (group.transacoesDetalhadas.length === 1) {
+        if (Array.isArray(group.transacoesDetalhadas) && group.transacoesDetalhadas.length === 1) {
           const unicaTransacao = group.transacoesDetalhadas[0]
           if (unicaTransacao.hasIndividualClassification) return true
         }
@@ -373,6 +470,8 @@ export function useClassification(options: {
       group.creditoLocked = false
     })
 
+    triggerGroupsUpdate(true)
+
     if (type === 'positive') {
       batchCodesPositive.value = { debito: '', credito: '' }
     } else {
@@ -452,8 +551,10 @@ export function useClassification(options: {
     if (!validateIndividualCodes(result.codigoDebito, result.codigoCredito)) return
 
     individualClassifications.value.set(result.transactionKey, {
+      occurrenceId: result.occurrenceId || result.transactionKey,
       codigoDebito: result.codigoDebito.trim(),
       codigoCredito: result.codigoCredito.trim(),
+      codigoBanco: result.codigoBanco,
       descricao: result.descricao,
       data: result.data,
       valor: result.valor,
@@ -461,6 +562,7 @@ export function useClassification(options: {
     })
 
     syncIndividualToTransaction(result)
+    triggerGroupsUpdate(true)
     notifySuccess('Código personalizado aplicado a esta transação.')
   }
 
@@ -468,7 +570,7 @@ export function useClassification(options: {
     individualClassifications.value.delete(transactionKey)
 
     groupedTransactions.value.forEach((group) => {
-      group.transacoesDetalhadas.forEach((transacao: any) => {
+      ;(group.transacoesDetalhadas || []).forEach((transacao: any) => {
         if (transacao.transactionKey === transactionKey) {
           transacao.hasIndividualClassification = false
           transacao.isClassificacaoIndividual = false
@@ -487,30 +589,149 @@ export function useClassification(options: {
       }
     })
 
+    triggerGroupsUpdate(true)
     notifySuccess('Transação voltou a usar o código do grupo.')
   }
 
   const buildTransactionPayload = (transacao: any, group: any) => ({
     transactionKey: transacao.transactionKey,
+    occurrenceId: transacao.occurrenceId || transacao.transactionKey,
     descricao: group.descricao,
     data: transacao.data,
     valor: transacao.valor,
     codigoDebito: transacao.codigoDebito || '',
     codigoCredito: transacao.codigoCredito || '',
+    codigoBanco: transacao.codigoBanco || group.codigosBanco?.[0] || '',
     hasIndividualClassification: transacao.hasIndividualClassification,
     isClassificacaoIndividual: transacao.isClassificacaoIndividual,
     groupRef: group,
   })
 
-  const toggleDescription = (group: any) => {
-    group.expanded = !group.expanded
+  const resolveSourceGroup = (group: any) => {
+    const match = groupedTransactions.value.find(
+      (g) =>
+        g === group ||
+        (g.key && group.key && g.key === group.key) ||
+        (g.descricao === group.descricao && String(g.tipo || '') === String(group.tipo || ''))
+    )
+    return match || group
+  }
+
+  const syncGroupExpandState = (source: any, group: any) => {
+    if (source === group) return
+    group.expanded = isGroupExpanded(source)
+    group.loadingOccurrences = source.loadingOccurrences
+    group.transacoesDetalhadas = source.transacoesDetalhadas
+    group.transacoes = source.transacoes
+    group.count = source.count
+    group.occurrencesLoaded = source.occurrencesLoaded
+    group.occurrencesError = source.occurrencesError
+  }
+
+  const toggleDescription = async (group: any) => {
+    const source = resolveSourceGroup(group)
+    const willExpand = !isGroupExpanded(source)
+    setGroupExpanded(source, willExpand)
+    source.occurrencesError = ''
+    if (source !== group) {
+      setGroupExpanded(group, willExpand)
+      group.occurrencesError = ''
+    }
+    triggerGroupsUpdate(true)
+
+    if (!willExpand) return
+
+    const detailCount = source.transacoesDetalhadas?.length || 0
+    const expected = Math.max(source.count || 0, detailCount)
+    // Prefer locally embedded stubs; only hit API if still missing details
+    const needsFetch =
+      source.slim &&
+      expected > 1 &&
+      detailCount < expected &&
+      !source.occurrencesLoaded
+
+    if (!needsFetch) return
+
+    const jobId = options.ofxResponse.value?.jobId
+    if (!jobId) {
+      source.occurrencesError =
+        'Job ausente — não foi possível buscar as transações. Reprocesse o OFX.'
+      notifyError(source.occurrencesError)
+      syncGroupExpandState(source, group)
+      triggerGroupsUpdate(true)
+      return
+    }
+
+    source.loadingOccurrences = true
+    syncGroupExpandState(source, group)
+    triggerGroupsUpdate(true)
+
+    try {
+      const groupKey = source.key || `${source.descricao}|${source.tipo || 'NEGATIVO'}`
+      const { items } = await UploadService.fetchGroupOccurrences(
+        jobId,
+        groupKey,
+        1,
+        Math.min(Math.max(expected, 1), 500)
+      )
+
+      if (!items.length) {
+        source.occurrencesError =
+          'Nenhuma ocorrência encontrada. Reinicie a API e reenvie o OFX para gerar o snapshot.'
+        notifyError(source.occurrencesError)
+        source.loadingOccurrences = false
+        syncGroupExpandState(source, group)
+        triggerGroupsUpdate(true)
+        return
+      }
+
+      source.transacoesDetalhadas = items.map((o: any) => {
+        const occurrenceId = o.occurrenceId
+        const hasIndividual = individualClassifications.value.has(occurrenceId)
+        const individualData = individualClassifications.value.get(occurrenceId)
+        return {
+          descricao: o.descricao || source.descricao,
+          data: o.data,
+          valor: o.valor,
+          transactionKey: occurrenceId,
+          occurrenceId,
+          hasIndividualClassification: hasIndividual,
+          isClassificacaoIndividual: hasIndividual,
+          codigoDebito: individualData?.codigoDebito || '',
+          codigoCredito: individualData?.codigoCredito || '',
+          codigoBanco: o.codigoBanco != null ? String(o.codigoBanco) : '',
+          tipo: o.tipoValor || source.tipo,
+        }
+      })
+      source.transacoes = source.transacoesDetalhadas.map((t: any) => ({ data: t.data, valor: t.valor }))
+      source.count = Math.max(source.count || 0, source.transacoesDetalhadas.length)
+      source.occurrencesLoaded = true
+      source.loadingOccurrences = false
+      source.occurrencesError = ''
+      syncGroupExpandState(source, group)
+      triggerGroupsUpdate(true)
+    } catch (error) {
+      console.error('Erro ao carregar ocorrências do grupo', error)
+      source.occurrencesError =
+        'Falha ao carregar ocorrências. Verifique se a API está no ar e reenvie o OFX.'
+      notifyError(source.occurrencesError)
+      source.loadingOccurrences = false
+      syncGroupExpandState(source, group)
+      triggerGroupsUpdate(true)
+    }
   }
 
   watch(currentFilter, (filter) => {
     if (filter === 'individual') {
+      const next = { ...expandedGroupIds.value }
       groupedTransactions.value.forEach((group) => {
-        if (hasIndividualClassifications(group)) group.expanded = true
+        if (hasIndividualClassifications(group)) {
+          next[groupExpandId(group)] = true
+          group.expanded = true
+        }
       })
+      expandedGroupIds.value = next
+      triggerGroupsUpdate(true)
     }
   })
 
@@ -572,9 +793,9 @@ export function useClassification(options: {
 
     let applied = 0
     for (const group of groupedTransactions.value) {
-      const isEntrada = group.total >= 0
+      if (isDescriptionClassified(group)) continue
+      const isEntrada = group.total >= 0 || String(group.tipo || '').startsWith('POS')
       if (isEntrada) {
-        // Lado conta = crédito; banco já preenche débito
         if (entrada && !(group.codigoCredito || '').trim()) {
           group.codigoCredito = entrada
           applied++
@@ -589,7 +810,50 @@ export function useClassification(options: {
       notifyInfo('Nenhum código vago para preencher com os genéricos.')
       return
     }
+    triggerGroupsUpdate(true)
     notifySuccess(`${applied} grupo(s) preenchidos com códigos genéricos.`)
+  }
+
+  const applyCodesToPendingGroups = (scope: 'all' | 'filtered') => {
+    const entrada = (options.codigoGenericoEntrada?.value || '').trim()
+    const saida = (options.codigoGenericoSaida?.value || '').trim()
+    if (!entrada && !saida) {
+      notifyError('Informe os códigos genéricos de entrada e/ou saída neste modal.')
+      return
+    }
+
+    const targets =
+      scope === 'filtered'
+        ? filteredGroupedTransactions.value.filter((g) => !isDescriptionClassified(g))
+        : groupedTransactions.value.filter((g) => !isDescriptionClassified(g))
+
+    if (targets.length === 0) {
+      notifyInfo('Não há grupos pendentes para aplicar.')
+      return
+    }
+
+    let applied = 0
+    for (const group of targets) {
+      const isEntrada = group.total >= 0 || String(group.tipo || '').startsWith('POS')
+      if (isEntrada) {
+        if (entrada) {
+          group.codigoCredito = entrada
+          applied++
+        }
+      } else if (saida) {
+        group.codigoDebito = saida
+        applied++
+      }
+      group.debitoError = ''
+      group.creditoError = ''
+    }
+
+    triggerGroupsUpdate(true)
+    notifySuccess(
+      scope === 'filtered'
+        ? `${applied} grupo(s) filtrados preenchidos.`
+        : `${applied} grupo(s) pendentes preenchidos.`
+    )
   }
 
   const saveClassification = async () => {
@@ -599,7 +863,11 @@ export function useClassification(options: {
       : groupedTransactions.value
 
     visibleGroups.forEach((group) => {
-      if (group.transacoesDetalhadas.length === 1 && group.transacoesDetalhadas[0].hasIndividualClassification) {
+      if (
+        Array.isArray(group.transacoesDetalhadas) &&
+        group.transacoesDetalhadas.length === 1 &&
+        group.transacoesDetalhadas[0].hasIndividualClassification
+      ) {
         return
       }
       const debitoValid = validateGroupCode(group, 'debito')
@@ -614,35 +882,97 @@ export function useClassification(options: {
 
     isSavingClassification.value = true
 
-    const classifiedData: Array<{
-      descricao: string
-      data: string
-      valor: number
-      codigoDebito: number
-      codigoCredito: number
-      codigoBanco: number
-      isClassificacaoIndividual: boolean
-    }> = []
+    try {
+      const useSlim =
+        usesSlimContract.value ||
+        options.ofxResponse.value?.contractVersion >= 2 ||
+        (options.ofxResponse.value?.pendingGroups?.length > 0 &&
+          !(options.ofxResponse.value?.pendingTransactions?.length > 0))
 
-    visibleGroups.forEach((group) => {
-      group.transacoesDetalhadas.forEach((transacao: any) => {
-        const transKey = transacao.transactionKey
-        const individualClass = individualClassifications.value.get(transKey)
-        const isIndividual = individualClassifications.value.has(transKey)
+      if (useSlim) {
+        const groupClassifications = visibleGroups
+          .filter((group) => {
+            const onlyIndividual =
+              Array.isArray(group.transacoesDetalhadas) &&
+              group.transacoesDetalhadas.length === 1 &&
+              group.transacoesDetalhadas[0].hasIndividualClassification
+            return !onlyIndividual
+          })
+          .map((group) => ({
+            descricao: group.descricao,
+            tipoValor: group.tipo || (group.total >= 0 ? 'POSITIVO' : 'NEGATIVO'),
+            codigoDebito: parseInt(group.codigoDebito, 10) || 0,
+            codigoCredito: parseInt(group.codigoCredito, 10) || 0,
+            codigoBanco: parseInt(String(group.codigosBanco?.[0] ?? ''), 10) || 0,
+          }))
 
-        classifiedData.push({
-          descricao: group.descricao,
-          data: transacao.data,
-          valor: transacao.valor,
-          codigoDebito: parseInt(individualClass?.codigoDebito || group.codigoDebito, 10) || 0,
-          codigoCredito: parseInt(individualClass?.codigoCredito || group.codigoCredito, 10) || 0,
-          codigoBanco: parseInt(String(group.codigosBanco?.[0] ?? ''), 10) || 0,
-          isClassificacaoIndividual: isIndividual,
+        const individualClassificationsPayload: Array<{
+          occurrenceId: string
+          codigoDebito: number
+          codigoCredito: number
+          codigoBanco?: number
+        }> = []
+
+        individualClassifications.value.forEach((value, key) => {
+          individualClassificationsPayload.push({
+            occurrenceId: value.occurrenceId || key,
+            codigoDebito: parseInt(value.codigoDebito, 10) || 0,
+            codigoCredito: parseInt(value.codigoCredito, 10) || 0,
+            codigoBanco: parseInt(String(value.codigoBanco ?? ''), 10) || 0,
+          })
+        })
+
+        const payload = {
+          contractVersion: 2,
+          groupClassifications,
+          individualClassifications: individualClassificationsPayload,
+          cnpj: options.cnpjFormatted.value,
+          dateFilter: options.dateFilter.value.isActive
+            ? {
+                startDate: options.dateFilter.value.startDate,
+                endDate: options.dateFilter.value.endDate,
+                isActive: options.dateFilter.value.isActive,
+              }
+            : undefined,
+        }
+
+        const result = await UploadService.saveClassification(payload)
+        if (result.success) {
+          options.onSaved(result)
+        } else {
+          throw new Error(result.message || 'Erro ao salvar classificação')
+        }
+        return
+      }
+
+      const classifiedData: Array<{
+        descricao: string
+        data: string
+        valor: number
+        codigoDebito: number
+        codigoCredito: number
+        codigoBanco: number
+        isClassificacaoIndividual: boolean
+      }> = []
+
+      visibleGroups.forEach((group) => {
+        ;(group.transacoesDetalhadas || []).forEach((transacao: any) => {
+          const transKey = transacao.transactionKey
+          const individualClass = individualClassifications.value.get(transKey)
+          const isIndividual = individualClassifications.value.has(transKey)
+
+          classifiedData.push({
+            descricao: group.descricao,
+            data: transacao.data,
+            valor: transacao.valor,
+            codigoDebito: parseInt(individualClass?.codigoDebito || group.codigoDebito, 10) || 0,
+            codigoCredito: parseInt(individualClass?.codigoCredito || group.codigoCredito, 10) || 0,
+            codigoBanco: parseInt(String(group.codigosBanco?.[0] ?? ''), 10) || 0,
+            isClassificacaoIndividual: isIndividual,
+          })
         })
       })
-    })
 
-    try {
       const filterTransactionsByDateRange = (transactions: any[]) => {
         if (!options.dateFilter.value.isActive || !options.dateFilter.value.startDate || !options.dateFilter.value.endDate) {
           return transactions
@@ -756,24 +1086,33 @@ export function useClassification(options: {
   watch(
     () => groupedTransactions.value,
     (groups) => {
-      groups.forEach((group) => {
+      let changed = false
+      for (const group of groups) {
         if (
           Array.isArray(group.transacoesDetalhadas) &&
           group.transacoesDetalhadas.length === 1 &&
           group.transacoesDetalhadas[0].isClassificacaoIndividual === true
         ) {
-          if (group.debitoError) group.debitoError = ''
-          if (group.creditoError) group.creditoError = ''
+          if (group.debitoError) {
+            group.debitoError = ''
+            changed = true
+          }
+          if (group.creditoError) {
+            group.creditoError = ''
+            changed = true
+          }
         }
-      })
+      }
+      if (changed) triggerGroupsUpdate()
     },
-    { deep: true, flush: 'post' }
+    { flush: 'post' }
   )
 
   return {
     groupedTransactions,
     individualClassifications,
     isSavingClassification,
+    usesSlimContract,
     searchByDescription,
     searchByValue,
     searchResults,
@@ -791,6 +1130,7 @@ export function useClassification(options: {
     classifiedCount,
     pendingCount,
     totalGroupsCount,
+    totalTransactionsCount,
     classificationProgressPercent,
     findFirstPendingGroupKey,
     individualTransactionsCount,
@@ -799,6 +1139,7 @@ export function useClassification(options: {
     searchResultsNegative,
     isFormValid,
     setGroupsFromTransactions,
+    setGroupsFromPendingSlim,
     resetClassificationState,
     setFilter,
     shouldFilterOut,
@@ -812,6 +1153,8 @@ export function useClassification(options: {
     removeIndividualClassification,
     buildTransactionPayload,
     toggleDescription,
+    isGroupExpanded,
+    expandedGroupIds,
     handleGroupDebitoFocus,
     handleGroupCreditoFocus,
     isInSearchResults,
@@ -822,6 +1165,8 @@ export function useClassification(options: {
     clearCurrentSearch,
     toggleSearchVisibility,
     applyGenericCodes,
+    applyCodesToPendingGroups,
+    triggerGroupsUpdate,
     saveClassification,
   }
 }

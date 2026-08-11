@@ -9,6 +9,17 @@ import VirtualTransactionGroups from './VirtualTransactionGroups.vue'
 const positiveListRef = ref<InstanceType<typeof VirtualTransactionGroups> | null>(null)
 const negativeListRef = ref<InstanceType<typeof VirtualTransactionGroups> | null>(null)
 
+/** When true, chrome (generics, tools, verbose header) hides and lists fill the modal. */
+const focusDescriptionsOnly = ref(false)
+
+function toggleFocusDescriptions() {
+  focusDescriptionsOnly.value = !focusDescriptionsOnly.value
+  requestAnimationFrame(() => {
+    positiveListRef.value?.remasure?.()
+    negativeListRef.value?.remasure?.()
+  })
+}
+
 const props = defineProps<{
   fileName: string
   dateFilter: { startDate: string; endDate: string; isActive: boolean }
@@ -24,6 +35,7 @@ const props = defineProps<{
   classifiedCount: number
   pendingCount: number
   totalGroupsCount?: number
+  totalTransactionsCount?: number
   classificationProgressPercent?: number
   draftRestored?: boolean
   findFirstPendingGroupKey?: () => string | null
@@ -52,6 +64,8 @@ const props = defineProps<{
   getStatusText: (group: any) => string
   formatCurrency: (value: number) => string
   buildTransactionPayload: (transacao: any, group: any) => any
+  isGroupExpanded: (group: any) => boolean
+  expandedGroupIds?: Record<string, boolean>
 }>()
 
 defineEmits<{
@@ -59,6 +73,7 @@ defineEmits<{
   save: []
   savePeriod: []
   applyGenericCodes: []
+  applyCodesToPending: [scope: 'all' | 'filtered']
   setFilter: [filter: 'all' | 'classified' | 'pending' | 'individual']
   clearDateFilter: []
   toggleDateFilter: []
@@ -133,15 +148,37 @@ function scrollToNextPending() {
     title-id="classification-modal-title"
     @close="$emit('close')"
   >
-    <div class="clf-modal" role="document">
+    <div
+      class="clf-modal"
+      :class="{ 'clf-modal--focus-descriptions': focusDescriptionsOnly }"
+      role="document"
+    >
       <header class="clf-header">
         <div class="clf-header-main">
-          <h2 id="classification-modal-title" class="clf-title">Classificação de transações OFX</h2>
-          <p class="clf-subtitle">
+          <h2 id="classification-modal-title" class="clf-title">
+            {{ focusDescriptionsOnly ? 'Descrições OFX' : 'Classificação de transações OFX' }}
+          </h2>
+          <p v-if="!focusDescriptionsOnly" class="clf-subtitle">
             Atribua códigos de débito e crédito por descrição. Use busca em lote ou personalize transações individuais quando necessário.
           </p>
         </div>
         <div class="clf-header-actions">
+          <button
+            type="button"
+            class="clf-tool-btn clf-focus-toggle"
+            :class="{ active: focusDescriptionsOnly }"
+            :title="focusDescriptionsOnly ? 'Mostrar painel completo do modal' : 'Usar o modal só para as descrições'"
+            :aria-pressed="focusDescriptionsOnly"
+            @click="toggleFocusDescriptions"
+          >
+            <svg v-if="!focusDescriptionsOnly" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9.15,5.55L5.55,9.15L3,6.6V15H11.4L8.85,12.45L12.45,8.85L9.15,5.55M14.85,18.45L18.45,14.85L21,17.4V9H12.6L15.15,11.55L11.55,15.15L14.85,18.45M3,3H9L10.41,4.41L4.41,10.41L3,9V3M21,21H15L13.59,19.59L19.59,13.59L21,15V21Z" />
+            </svg>
+            <svg v-else viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M14,14H19V16H16V19H14V14M5,14H10V19H8V16H5V14M14,5H16V8H19V10H14V5M5,10H8V5H10V10H5V10Z" />
+            </svg>
+            {{ focusDescriptionsOnly ? 'Ver tudo' : 'Só descrições' }}
+          </button>
           <div class="clf-progress-ring" aria-label="Progresso da classificação">
             <span class="clf-progress-value">{{ progressPercent }}%</span>
             <span class="clf-progress-label">concluído</span>
@@ -152,11 +189,18 @@ function scrollToNextPending() {
         </div>
       </header>
 
-      <div class="clf-progress-track" role="progressbar" :aria-valuenow="progressPercent" aria-valuemin="0" aria-valuemax="100">
+      <div
+        v-if="!focusDescriptionsOnly"
+        class="clf-progress-track"
+        role="progressbar"
+        :aria-valuenow="progressPercent"
+        aria-valuemin="0"
+        aria-valuemax="100"
+      >
         <div class="clf-progress-fill" :style="{ width: `${progressPercent}%` }" />
       </div>
 
-      <div class="clf-meta-bar">
+      <div v-if="!focusDescriptionsOnly" class="clf-meta-bar">
         <div class="clf-file-chip">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M18,20H6V4H13V9H18V20Z" />
@@ -199,11 +243,29 @@ function scrollToNextPending() {
           >
           <button
             type="button"
-            class="clf-btn-sm"
+            class="clf-btn-sm clf-btn-primary"
             title="Preenche códigos vagos com os genéricos informados"
             @click="$emit('applyGenericCodes')"
           >
             Aplicar genéricos
+          </button>
+          <button
+            v-if="pendingCount > 0"
+            type="button"
+            class="clf-btn-sm"
+            title="Aplica genéricos a todos os grupos ainda pendentes"
+            @click="$emit('applyCodesToPending', 'all')"
+          >
+            Todos pendentes ({{ pendingCount }})
+          </button>
+          <button
+            v-if="pendingCount > 0 && (searchByDescription || currentFilter === 'pending')"
+            type="button"
+            class="clf-btn-sm"
+            title="Aplica genéricos apenas aos pendentes visíveis no filtro/busca atual"
+            @click="$emit('applyCodesToPending', 'filtered')"
+          >
+            Pendentes filtrados
           </button>
         </div>
       </div>
@@ -222,9 +284,18 @@ function scrollToNextPending() {
         </div>
 
         <div class="clf-stats-row" aria-label="Estatísticas">
-          <span class="clf-stat-chip"><strong>{{ groupedTransactions.length }}</strong> total</span>
-          <span class="clf-stat-chip success"><strong>{{ classifiedCount }}</strong> classificadas</span>
-          <span class="clf-stat-chip warning"><strong>{{ pendingCount }}</strong> pendentes</span>
+          <span class="clf-stat-chip" title="Total de lançamentos no extrato">
+            <strong>{{ totalTransactionsCount ?? 0 }}</strong> transações
+          </span>
+          <span class="clf-stat-chip" title="Descrições distintas (grupos)">
+            <strong>{{ totalGroupsCount ?? groupedTransactions.length }}</strong> descrições
+          </span>
+          <span class="clf-stat-chip success" title="Descrições já classificadas">
+            <strong>{{ classifiedCount }}</strong> classificadas
+          </span>
+          <span class="clf-stat-chip warning" title="Descrições ainda pendentes">
+            <strong>{{ pendingCount }}</strong> pendentes
+          </span>
           <span v-if="individualTransactionsCount > 0" class="clf-stat-chip accent">
             <strong>{{ individualTransactionsCount }}</strong> personalizadas
           </span>
@@ -264,7 +335,7 @@ function scrollToNextPending() {
         </div>
       </div>
 
-      <div v-if="showDateFilter || showSearchSection" class="clf-tools-panel">
+      <div v-if="showDateFilter || showSearchSection" v-show="!focusDescriptionsOnly" class="clf-tools-panel">
         <div v-if="showDateFilter" class="clf-date-panel">
           <p class="clf-date-panel-title">Filtrar transações por período</p>
           <div class="clf-date-row">
@@ -368,12 +439,19 @@ function scrollToNextPending() {
               <h3>Entradas</h3>
               <span class="clf-column-count">{{ positiveGroups.length }} descrições</span>
             </div>
-            <VirtualTransactionGroups ref="positiveListRef" :groups="positiveGroups" side="positive">
+            <VirtualTransactionGroups
+              ref="positiveListRef"
+              :groups="positiveGroups"
+              :expanded-group-ids="expandedGroupIds || {}"
+              :fill-viewport="focusDescriptionsOnly"
+              side="positive"
+            >
               <template #default="{ group, index }">
                 <div :data-group-key="group.descricao">
                   <TransactionGroupRow
-                    :key="`positive-${group.descricao}-${index}`"
+                    :key="`positive-${group.key || group.descricao}-${index}`"
                     :group="group"
+                    :expanded="isGroupExpanded(group)"
                     side="positive"
                     :should-filter-out="shouldFilterOut"
                     :is-description-classified="isDescriptionClassified"
@@ -401,12 +479,19 @@ function scrollToNextPending() {
               <h3>Saídas</h3>
               <span class="clf-column-count">{{ negativeGroups.length }} descrições</span>
             </div>
-            <VirtualTransactionGroups ref="negativeListRef" :groups="negativeGroups" side="negative">
+            <VirtualTransactionGroups
+              ref="negativeListRef"
+              :groups="negativeGroups"
+              :expanded-group-ids="expandedGroupIds || {}"
+              :fill-viewport="focusDescriptionsOnly"
+              side="negative"
+            >
               <template #default="{ group, index }">
                 <div :data-group-key="group.descricao">
                   <TransactionGroupRow
-                    :key="`negative-${group.descricao}-${index}`"
+                    :key="`negative-${group.key || group.descricao}-${index}`"
                     :group="group"
+                    :expanded="isGroupExpanded(group)"
                     side="negative"
                     :should-filter-out="shouldFilterOut"
                     :is-description-classified="isDescriptionClassified"

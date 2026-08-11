@@ -256,6 +256,7 @@
       :classified-count="classifiedCount"
       :pending-count="pendingCount"
       :total-groups-count="totalGroupsCount"
+      :total-transactions-count="totalTransactionsCount"
       :classification-progress-percent="classificationProgressPercent"
       :draft-restored="draftRestored"
       :find-first-pending-group-key="findFirstPendingGroupKey"
@@ -284,10 +285,13 @@
       :get-status-text="getStatusText"
       :format-currency="formatCurrency"
       :build-transaction-payload="buildTransactionPayload"
+      :is-group-expanded="isGroupExpanded"
+      :expanded-group-ids="expandedGroupIds"
       @close="closeClassificationModal"
       @save="saveClassification"
       @save-period="saveClassification"
       @apply-generic-codes="applyGenericCodes"
+      @apply-codes-to-pending="applyCodesToPendingGroups"
       @set-filter="setFilter"
       @clear-date-filter="clearDateFilter"
       @toggle-date-filter="toggleDateFilterVisibility"
@@ -642,6 +646,7 @@ const {
   classifiedCount,
   pendingCount,
   totalGroupsCount,
+  totalTransactionsCount,
   classificationProgressPercent,
   findFirstPendingGroupKey,
   individualTransactionsCount,
@@ -650,6 +655,7 @@ const {
   searchResultsNegative,
   isFormValid,
   setGroupsFromTransactions,
+  setGroupsFromPendingSlim,
   resetClassificationState,
   setFilter,
   shouldFilterOut,
@@ -662,6 +668,8 @@ const {
   removeIndividualClassification,
   buildTransactionPayload,
   toggleDescription,
+  isGroupExpanded,
+  expandedGroupIds,
   handleGroupDebitoFocus,
   handleGroupCreditoFocus,
   isInSearchResults,
@@ -672,6 +680,7 @@ const {
   clearCurrentSearch,
   toggleSearchVisibility,
   applyGenericCodes,
+  applyCodesToPendingGroups,
   saveClassification,
 } = useClassification({
   ofxResponse,
@@ -747,6 +756,24 @@ const previewFileName = computed(() => {
 
 function prepareClassificationGroupsFromOfxResult(result: OfxResult) {
   if (!result.success || result.type !== 'ofx' || result.status !== 'pending_classification') return
+
+  const slimGroups = (result as any).pendingGroups as any[] | undefined
+  const contractVersion = (result as any).contractVersion as number | undefined
+  const useSlim =
+    (contractVersion ?? 0) >= 2 ||
+    (Array.isArray(slimGroups) &&
+      slimGroups.length > 0 &&
+      !(Array.isArray(result.pendingTransactions) && result.pendingTransactions.length > 0))
+
+  if (useSlim) {
+    setGroupsFromPendingSlim(slimGroups || [])
+    availableBanks.value = (slimGroups || [])
+      .flatMap((g: any) => g.codigosBanco || [])
+      .filter((code: string | number, index: number, self: (string | number)[]) => code != null && self.indexOf(code) === index)
+      .sort((a: string | number, b: string | number) => Number(a) - Number(b))
+      .map((code: string | number): Bank => ({ code, name: `Banco ${code}` }))
+    return
+  }
 
   let allTransactions: OfxTransaction[] = [
     ...(result.transacoesClassificadas || []).map((transaction: OfxTransaction) => {
@@ -930,8 +957,11 @@ const openQueueClassificationModal = (item: QueueItem) => {
   cnpj.value = item.cnpj ? formatCnpjDisplay(item.cnpj) : ''
   bankCode.value = item.bankCode ?? ''
   resetClassificationState()
-  ofxResponse.value = markRaw(item.uploadResult)
-  prepareClassificationGroupsFromOfxResult(item.uploadResult as OfxResult)
+  ofxResponse.value = markRaw({
+    ...item.uploadResult,
+    jobId: item.jobId ?? item.uploadResult.jobId,
+  })
+  prepareClassificationGroupsFromOfxResult(ofxResponse.value as OfxResult)
 
   if (restoreDraft()) {
     draftRestored.value = true

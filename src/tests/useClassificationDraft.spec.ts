@@ -40,7 +40,7 @@ describe('useClassificationDraft', () => {
     ).toBeNull()
   })
 
-  it('restores legacy full draft when groups are still empty', () => {
+  it('rejects legacy full draft payloads that can OOM large OFX files', () => {
     sessionStorage.setItem(
       'fiscal2csv:classification:12345678000199:341:antigo.ofx:2048:1700000000001',
       JSON.stringify({
@@ -58,8 +58,9 @@ describe('useClassificationDraft', () => {
       individualClassifications
     )
 
-    expect(restoreDraft()).toBe(true)
-    expect(groupedTransactions.value).toHaveLength(1)
+    expect(restoreDraft()).toBe(false)
+    expect(groupedTransactions.value).toHaveLength(0)
+    expect(sessionStorage.getItem('fiscal2csv:classification:12345678000199:341:antigo.ofx:2048:1700000000001')).toBeNull()
   })
 
   it('does not restore draft from a different file key', () => {

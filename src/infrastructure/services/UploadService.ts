@@ -1,6 +1,6 @@
 import { UploadCommand } from '../../application/commands/UploadCommand'
 
-import type { UploadResult } from '../../domain/models/UploadResult'
+import type { UploadResult, OfxPendingGroup } from '../../domain/models/UploadResult'
 
 import { http, parseApiError } from '../../shared/utils/http'
 
@@ -26,6 +26,37 @@ export type UploadJobStatus = {
 
   result?: Record<string, unknown>
 
+}
+
+/** Accepts full camelCase groups or compact wire format (d/t/n/s/a/v/i/o). */
+function normalizePendingGroup(g: any, defaultBanks: number[] = []): OfxPendingGroup {
+  const descricao = g.descricao ?? g.d ?? ''
+  const rawTipo = g.tipoValor ?? g.t ?? 'N'
+  const tipoValor =
+    String(rawTipo).toUpperCase().startsWith('P') ? 'POSITIVO' : 'NEGATIVO'
+  const count = Number(g.count ?? g.n ?? 1)
+  const total = Number(g.total ?? g.s ?? 0)
+  const rawOccurrences = g.occurrences ?? g.o
+  const occurrences = Array.isArray(rawOccurrences)
+    ? rawOccurrences.map((o: any) => ({
+        occurrenceId: o.occurrenceId ?? o.id ?? o.i,
+        data: o.data ?? o.a,
+        valor: Number(o.valor ?? o.v ?? 0),
+      }))
+    : undefined
+
+  return {
+    key: g.key ?? g.k ?? `${descricao}|${tipoValor}`,
+    descricao,
+    tipoValor,
+    count,
+    total,
+    sampleDate: g.sampleDate ?? g.a,
+    sampleValue: g.sampleValue ?? g.v,
+    sampleOccurrenceId: g.sampleOccurrenceId ?? g.i,
+    codigosBanco: g.codigosBanco ?? (defaultBanks.length ? defaultBanks : undefined),
+    occurrences,
+  }
 }
 
 
@@ -289,27 +320,24 @@ export class UploadService {
 
 
     if (type === 'ofx' && result.status === 'pending_classification') {
+      const rawGroups = (result.pendingGroups as any[]) ?? []
+      const defaultBanks = (result.defaultBanks as number[] | undefined) ?? []
+      const pendingGroups = rawGroups.map((g: any) => normalizePendingGroup(g, defaultBanks))
 
       return {
-
         success: true,
-
         type: 'ofx',
-
         status: 'pending_classification',
-
+        contractVersion: (result.contractVersion as number | undefined) ?? 1,
+        hasSnapshot: Boolean(result.hasSnapshot),
+        pendingGroups,
+        stats: (result.stats as any) ?? undefined,
         transacoesClassificadas: (result.transacoesClassificadas as any[]) ?? [],
-
         pendingTransactions: (result.pendingTransactions as any[]) ?? [],
-
         filePath: '',
-
         message: status.message || 'Classificação pendente',
-
         jobId,
-
       }
-
     }
 
 
@@ -325,6 +353,10 @@ export class UploadService {
         status: 'completed',
 
         outputFile: (result.outputFile as string | undefined) ?? status.outputFile ?? 'EXTRATO.csv',
+
+        contractVersion: (result.contractVersion as number | undefined) ?? 1,
+
+        stats: (result.stats as any) ?? undefined,
 
         transacoesClassificadas: (result.transacoesClassificadas as any[]) ?? [],
 
@@ -356,42 +388,56 @@ export class UploadService {
 
 
 
-  static async saveClassification(classificationData: {
-
-    TransacoesClassificadas: any[]
-
-    Classificacoes: Array<{
-
-      descricao: string
-
-      data: string
-
-      valor: number
-
-      codigoDebito: number
-
-      codigoCredito: number
-
-      codigoBanco?: number
-
-      isClassificacaoIndividual?: boolean
-
-    }>
-
-    TransacoesPendentes: any[]
-
-    cnpj: string
-
-    dateFilter?: {
-
-      startDate: string
-
-      endDate: string
-
-      isActive: boolean
-
+  static async fetchGroupOccurrences(
+    jobId: string,
+    groupKey: string,
+    page = 1,
+    pageSize = 50
+  ): Promise<{ total: number; items: any[] }> {
+    const sessionId = getSessionId()
+    const response = await http.get(`/api/upload/jobs/${jobId}/group-occurrences`, {
+      params: { groupKey, page, pageSize },
+      headers: { 'X-User-Session': sessionId },
+      withCredentials: true,
+    })
+    return {
+      total: response.data?.total ?? 0,
+      items: response.data?.items ?? [],
     }
+  }
 
+  static async saveClassification(classificationData: {
+    contractVersion?: number
+    groupClassifications?: Array<{
+      descricao: string
+      tipoValor: string
+      codigoDebito: number
+      codigoCredito: number
+      codigoBanco?: number
+    }>
+    individualClassifications?: Array<{
+      occurrenceId: string
+      codigoDebito: number
+      codigoCredito: number
+      codigoBanco?: number
+    }>
+    TransacoesClassificadas?: any[]
+    Classificacoes?: Array<{
+      descricao: string
+      data: string
+      valor: number
+      codigoDebito: number
+      codigoCredito: number
+      codigoBanco?: number
+      isClassificacaoIndividual?: boolean
+    }>
+    TransacoesPendentes?: any[]
+    cnpj: string
+    dateFilter?: {
+      startDate: string
+      endDate: string
+      isActive: boolean
+    }
   }): Promise<UploadResult & { jobId?: string }> {
 
     try {

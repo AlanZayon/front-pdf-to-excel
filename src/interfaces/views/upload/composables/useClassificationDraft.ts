@@ -86,16 +86,31 @@ export function useClassificationDraft(
 ) {
   let saveTimer: ReturnType<typeof setTimeout> | undefined
 
-  const buildDraftPayload = (): ClassificationDraftPayload => ({
-    version: 2,
-    savedAt: Date.now(),
-    groupClassifications: groupedTransactions.value.map((group) => ({
-      descricao: String(group.descricao ?? ''),
-      codigoDebito: String(group.codigoDebito ?? ''),
-      codigoCredito: String(group.codigoCredito ?? ''),
-    })),
-    individualClassifications: Array.from(individualClassifications.value.entries()),
-  })
+  const buildDraftPayload = (): ClassificationDraftPayload => {
+    const groups = groupedTransactions.value
+    // Cap draft size for very large OFX to avoid sessionStorage quota
+    const patches =
+      groups.length > 10_000
+        ? groups
+            .filter((group) => String(group.codigoDebito || '').trim() || String(group.codigoCredito || '').trim())
+            .map((group) => ({
+              descricao: String(group.descricao ?? ''),
+              codigoDebito: String(group.codigoDebito ?? ''),
+              codigoCredito: String(group.codigoCredito ?? ''),
+            }))
+        : groups.map((group) => ({
+            descricao: String(group.descricao ?? ''),
+            codigoDebito: String(group.codigoDebito ?? ''),
+            codigoCredito: String(group.codigoCredito ?? ''),
+          }))
+
+    return {
+      version: 2,
+      savedAt: Date.now(),
+      groupClassifications: patches,
+      individualClassifications: Array.from(individualClassifications.value.entries()),
+    }
+  }
 
   const saveDraft = () => {
     if (!storageKey.value || groupedTransactions.value.length === 0) return
@@ -139,6 +154,8 @@ export function useClassificationDraft(
       if (parsed && 'version' in parsed && parsed.version === 2) {
         if (groupedTransactions.value.length === 0) return false
         applyDraftPatches(groupedTransactions.value, individualClassifications, parsed)
+        // shallowRef: force consumers to see patched codes
+        groupedTransactions.value = groupedTransactions.value.slice()
         return true
       }
 

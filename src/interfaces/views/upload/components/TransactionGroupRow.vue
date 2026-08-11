@@ -5,6 +5,8 @@ import IndividualClassificationCard from './IndividualClassificationCard.vue'
 const props = defineProps<{
   group: any
   side: 'positive' | 'negative'
+  /** Explicit expand flag — do not rely on mutating group.expanded with shallowRef. */
+  expanded: boolean
   shouldFilterOut: (group: any) => boolean
   isDescriptionClassified: (group: any) => boolean
   isInSearchResults: (group: any) => boolean
@@ -25,13 +27,23 @@ defineEmits<{
   removeIndividual: [transactionKey: string]
 }>()
 
-const hasMultipleTransactions = computed(() => props.group.transacoesDetalhadas.length > 1)
+const hasMultipleTransactions = computed(() => {
+  const detailCount = props.group.transacoesDetalhadas?.length || 0
+  const count = props.group.count || 0
+  return detailCount > 1 || count > 1
+})
+
+const displayCount = computed(() =>
+  Math.max(props.group.count || 0, props.group.transacoesDetalhadas?.length || 0)
+)
 
 const groupDateRangeLabel = computed(() => {
   const dates = (props.group.transacoesDetalhadas || [])
     .map((t: any) => t.data)
     .filter((d: string | undefined): d is string => !!d)
-  if (dates.length === 0) return ''
+  if (dates.length === 0) {
+    return props.group.sampleDate || ''
+  }
   if (dates.length === 1) return dates[0]
   const sorted = [...dates].sort((a, b) => {
     const parse = (s: string) => {
@@ -47,8 +59,23 @@ const groupDateRangeLabel = computed(() => {
 
 const hasSingleIndividualClassification = computed(
   () =>
-    props.group.transacoesDetalhadas.length === 1 &&
+    (props.group.transacoesDetalhadas?.length || 0) === 1 &&
     props.group.transacoesDetalhadas[0].hasIndividualClassification
+)
+
+const isSingleLayout = computed(() => {
+  const detailCount = props.group.transacoesDetalhadas?.length || 0
+  const count = props.group.count || 0
+  return detailCount === 1 && count <= 1
+})
+
+const showExpandedDetails = computed(
+  () =>
+    props.expanded &&
+    (hasMultipleTransactions.value ||
+      !!props.group.loadingOccurrences ||
+      (props.group.transacoesDetalhadas?.length || 0) > 0 ||
+      !!props.group.occurrencesError)
 )
 
 const isDebitoReadonly = computed(() => {
@@ -70,11 +97,12 @@ const isCreditoReadonly = computed(() => {
       'search-highlight': isInSearchResults(group),
       'filtered-out': shouldFilterOut(group),
       'has-individual-classifications': hasIndividualClassifications(group),
-      'single-transaction': group.transacoesDetalhadas.length === 1,
+      'single-transaction': isSingleLayout,
+      'is-expanded': expanded,
     }"
     v-show="!shouldFilterOut(group)"
   >
-    <div v-if="group.transacoesDetalhadas.length === 1" class="single-transaction-layout">
+    <div v-if="isSingleLayout" class="single-transaction-layout">
       <div class="single-transaction-header">
         <span class="single-transaction-date">{{ group.transacoesDetalhadas[0].data }}</span>
         <span
@@ -88,7 +116,7 @@ const isCreditoReadonly = computed(() => {
         </span>
       </div>
       <div class="single-transaction-description">{{ group.descricao }}</div>
-      <div class="transaction-count-badge">{{ group.transacoesDetalhadas.length }} transação(ões)</div>
+      <div class="transaction-count-badge">{{ displayCount }} transação(ões)</div>
       <div v-if="hasIndividualClassifications(group)" class="individual-count-badge-single">
         {{ getIndividualClassificationCount(group) }} personalizada(s)
       </div>
@@ -99,17 +127,17 @@ const isCreditoReadonly = computed(() => {
       class="description-header"
       role="button"
       tabindex="0"
-      :aria-expanded="group.expanded"
-      @click="$emit('toggle', group)"
-      @keydown.enter.prevent="$emit('toggle', group)"
-      @keydown.space.prevent="$emit('toggle', group)"
+      :aria-expanded="expanded"
+      @click.stop="$emit('toggle', group)"
+      @keydown.enter.prevent.stop="$emit('toggle', group)"
+      @keydown.space.prevent.stop="$emit('toggle', group)"
     >
       <div class="description-main">
         <span class="description-text">{{ group.descricao }}</span>
         <div class="description-meta">
           <span v-if="groupDateRangeLabel" class="group-date-range">{{ groupDateRangeLabel }}</span>
           <span class="transaction-count-badge-header">
-            {{ group.transacoesDetalhadas.length }} transação(ões)
+            {{ displayCount }} transação(ões)
           </span>
           <span v-if="hasIndividualClassifications(group)" class="individual-count-badge">
             {{ getIndividualClassificationCount(group) }} personalizada(s)
@@ -118,8 +146,9 @@ const isCreditoReadonly = computed(() => {
       </div>
       <div class="description-controls">
         <div class="description-status" :class="getStatusClass(group)">{{ getStatusText(group) }}</div>
-        <span v-if="!group.expanded && hasMultipleTransactions" class="expand-hint">Expandir</span>
-        <svg class="description-arrow" :class="{ rotated: group.expanded }" viewBox="0 0 24 24" aria-hidden="true">
+        <span v-if="!expanded && hasMultipleTransactions" class="expand-hint">Expandir</span>
+        <span v-else-if="expanded" class="expand-hint">Recolher</span>
+        <svg class="description-arrow" :class="{ rotated: expanded }" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M7,10L12,15L17,10H7Z" />
         </svg>
       </div>
@@ -155,12 +184,14 @@ const isCreditoReadonly = computed(() => {
       </div>
     </div>
 
-    <div v-if="group.expanded && hasMultipleTransactions" class="transactions-details">
+    <div v-if="showExpandedDetails" class="transactions-details">
       <div class="individual-section-header">
-        <strong>Personalizar transações</strong>
-        <p>Alguma transação precisa de código diferente? Use <em>Personalizar</em> na linha desejada.</p>
+        <strong>Transações desta descrição ({{ displayCount }})</strong>
+        <p v-if="group.loadingOccurrences">Carregando ocorrências…</p>
+        <p v-else-if="group.occurrencesError" class="transactions-error">{{ group.occurrencesError }}</p>
+        <p v-else>Alguma transação precisa de código diferente? Use <em>Personalizar</em> na linha desejada.</p>
       </div>
-      <div class="transactions-list scrollable">
+      <div v-if="!group.loadingOccurrences" class="transactions-list scrollable">
         <IndividualClassificationCard
           v-for="(transacao, i) in group.transacoesDetalhadas"
           :key="transacao.transactionKey || i"
@@ -170,6 +201,12 @@ const isCreditoReadonly = computed(() => {
           @save="$emit('saveIndividual', $event)"
           @remove="$emit('removeIndividual', $event)"
         />
+        <p
+          v-if="!group.transacoesDetalhadas?.length"
+          class="transactions-empty"
+        >
+          {{ group.occurrencesError || 'Nenhuma transação carregada para este grupo.' }}
+        </p>
       </div>
     </div>
   </div>
