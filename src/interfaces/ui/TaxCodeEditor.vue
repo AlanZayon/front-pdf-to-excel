@@ -1,10 +1,12 @@
 <script lang="ts" setup>
+import { computed } from 'vue'
 import type { TaxCodes } from '../../application/interfaces/TaxCodes'
 import type { ImpostoDto } from '../../application/dtos/ImpostoDto'
 import {
+  applySharedCredito,
   formatTaxName,
-  getCreditoValue,
   getDebitoValue,
+  getSharedCredito,
   isLinkedTax,
   LINKED_TAXES,
   syncLinkedTaxCodes,
@@ -23,32 +25,76 @@ const emit = defineEmits<{
 
 const displayedTaxTypes = () => props.taxTypes.filter((imposto) => imposto.Code)
 
+const taxCodesRecord = computed(
+  () => props.taxCodes as Record<string, { debito?: string; credito?: string }>
+)
+
+const sharedCredito = computed(() => getSharedCredito(taxCodesRecord.value))
+
 const getDebitoValueForTax = (code: string): string =>
-  getDebitoValue(code, props.taxCodes as Record<string, { debito?: string; credito?: string }>)
+  getDebitoValue(code, taxCodesRecord.value)
 
-const getCreditoValueForTax = (code: string): string =>
-  getCreditoValue(code, props.taxCodes as Record<string, { debito?: string; credito?: string }>)
+const sanitizeAccount = (raw: string) => raw.replace(/\D/g, '').slice(0, 5)
 
-const handleInput = (event: Event, taxCode: string, field: 'debito' | 'credito') => {
+const handleDebitoInput = (event: Event, taxCode: string) => {
   if (taxCode === LINKED_TAXES.IRRF) return
 
   const target = event.target as HTMLInputElement
-  const value = target.value.replace(/\D/g, '').slice(0, 5)
+  const value = sanitizeAccount(target.value)
   target.value = value
 
   const updated = syncLinkedTaxCodes(
-    props.taxCodes as Record<string, { debito?: string; credito?: string }>,
+    taxCodesRecord.value,
     taxCode,
-    field,
+    'debito',
     value || '_'
   )
 
   emit('update:taxCodes', updated as TaxCodes)
 }
+
+const handleSharedCreditoInput = (event: Event) => {
+  const target = event.target as HTMLInputElement
+  const value = sanitizeAccount(target.value)
+  target.value = value
+
+  const codes = displayedTaxTypes()
+    .map((tax) => tax.Code)
+    .filter((code): code is string => Boolean(code))
+
+  emit(
+    'update:taxCodes',
+    applySharedCredito(taxCodesRecord.value, codes, value) as TaxCodes
+  )
+}
+
+const focusSharedCredito = () => {
+  const input = document.getElementById('shared-credito') as HTMLInputElement | null
+  input?.focus()
+}
 </script>
 
 <template>
   <div class="tax-codes-section" :class="{ embedded: showHeader === false }">
+    <div class="shared-credit-bar">
+      <div class="shared-credit-copy">
+        <label class="shared-credit-label" for="shared-credito">CÓDIGO DE CRÉDITO</label>
+        <p class="shared-credit-hint">Um valor para todos os impostos</p>
+      </div>
+      <input
+        id="shared-credito"
+        :value="sharedCredito"
+        type="text"
+        class="tax-input shared-credit-input"
+        placeholder="Ex.: 5"
+        title="Preenche o crédito de todos os impostos"
+        :disabled="disabled"
+        maxlength="5"
+        onkeypress="return event.charCode >= 48 && event.charCode <= 57"
+        @input="handleSharedCreditoInput"
+      >
+    </div>
+
     <div v-if="showHeader !== false" class="section-header">
       <div class="account-types-header">
         <span class="tax-label-spacer">TIPO DE IMPOSTO</span>
@@ -60,7 +106,7 @@ const handleInput = (event: Event, taxCode: string, field: 'debito' | 'credito')
     </div>
 
     <div v-for="tax in displayedTaxTypes()" :key="tax.id" class="tax-code-row">
-      <label class="tax-label" :class="{ 'linked-tax': isLinkedTax(tax.Code!) }">
+      <label class="tax-label">
         {{ formatTaxName(tax.nome) }}
         <span v-if="isLinkedTax(tax.Code!)" class="linked-badge">(DCTFWEB)</span>
       </label>
@@ -69,23 +115,21 @@ const handleInput = (event: Event, taxCode: string, field: 'debito' | 'credito')
           :value="getDebitoValueForTax(tax.Code!)"
           type="text"
           class="tax-input"
-          :class="{ 'linked-input': isLinkedTax(tax.Code!) }"
           placeholder="Débito"
           :disabled="disabled || (isLinkedTax(tax.Code!) && tax.Code === 'IRRF')"
           maxlength="5"
           onkeypress="return event.charCode >= 48 && event.charCode <= 57"
-          @input="handleInput($event, tax.Code!, 'debito')"
+          @input="handleDebitoInput($event, tax.Code!)"
         >
         <input
-          :value="getCreditoValueForTax(tax.Code!)"
+          :value="sharedCredito"
           type="text"
           class="tax-input"
-          :class="{ 'linked-input': isLinkedTax(tax.Code!) }"
           placeholder="Crédito"
-          :disabled="disabled || (isLinkedTax(tax.Code!) && tax.Code === 'IRRF')"
-          maxlength="5"
-          onkeypress="return event.charCode >= 48 && event.charCode <= 57"
-          @input="handleInput($event, tax.Code!, 'credito')"
+          readonly
+          tabindex="-1"
+          title="Preenchido pelo crédito único no topo"
+          @focus="focusSharedCredito"
         >
       </div>
     </div>
@@ -102,7 +146,7 @@ const handleInput = (event: Event, taxCode: string, field: 'debito' | 'credito')
   padding: 1.25rem 1.25rem 0.75rem;
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.22);
   box-sizing: border-box;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .tax-codes-section.embedded {
@@ -113,6 +157,46 @@ const handleInput = (event: Event, taxCode: string, field: 'debito' | 'credito')
   border-radius: 0;
   padding: 0;
   box-shadow: none;
+}
+
+.shared-credit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid rgba(249, 203, 40, 0.45);
+  border-radius: 12px;
+  background: rgba(249, 203, 40, 0.08);
+}
+
+.shared-credit-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.shared-credit-label {
+  color: #f9cb28;
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.shared-credit-hint {
+  margin: 0;
+  color: #ccc;
+  font-size: 0.8rem;
+}
+
+.shared-credit-input {
+  width: 140px;
+  height: 48px;
+  font-size: 1.15rem;
+  border-color: #f9cb28 !important;
+  background: rgba(20, 20, 20, 0.95);
 }
 
 .section-header {
@@ -193,9 +277,10 @@ const handleInput = (event: Event, taxCode: string, field: 'debito' | 'credito')
 
 .linked-badge {
   font-size: 0.75rem;
-  color: #f9cb28;
-  font-weight: 700;
+  color: #aaa;
+  font-weight: 600;
   letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 .account-inputs {
@@ -233,6 +318,11 @@ const handleInput = (event: Event, taxCode: string, field: 'debito' | 'credito')
   cursor: not-allowed;
 }
 
+.tax-input[readonly] {
+  cursor: default;
+  background: rgba(30, 30, 30, 0.45);
+}
+
 .tax-input::-webkit-inner-spin-button,
 .tax-input::-webkit-outer-spin-button {
   -webkit-appearance: none;
@@ -257,11 +347,16 @@ const handleInput = (event: Event, taxCode: string, field: 'debito' | 'credito')
     width: calc(50% - 0.375rem);
   }
 
-  .account-types-header {
-    display: none;
+  .shared-credit-bar {
+    flex-direction: column;
+    align-items: stretch;
   }
 
-  .account-types {
+  .shared-credit-input {
+    width: 100%;
+  }
+
+  .account-types-header {
     display: none;
   }
 }

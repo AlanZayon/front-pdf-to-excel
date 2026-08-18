@@ -27,13 +27,13 @@
 
         <!-- Seletor de perfis -->
         <div v-if="!isLoading" class="client-selector perfil-toolbar">
-          <label for="perfil-select">Perfil:</label>
+          <label for="perfil-select">Plano de contas:</label>
           <select id="perfil-select" v-model="selectedPerfilId" @change="onPerfilChange">
             <option v-for="perfil in perfis" :key="perfil.id" :value="perfil.id">
               {{ perfil.nome }}{{ perfil.isDefault ? ' (padrão)' : '' }}
             </option>
           </select>
-          <button type="button" class="perfil-btn" @click="criarPerfil">Novo</button>
+          <button type="button" class="perfil-btn perfil-btn-new" @click="criarPerfil">Novo</button>
           <button type="button" class="perfil-btn" :disabled="!selectedPerfilId" @click="renomearPerfil">Renomear</button>
           <button type="button" class="perfil-btn" :disabled="!selectedPerfilId" @click="definirPadrao">Definir padrão</button>
           <button type="button" class="perfil-btn danger" :disabled="!selectedPerfilId || perfis.length <= 1" @click="removerPerfil">Excluir</button>
@@ -381,6 +381,18 @@ const cancel = () => {
     font-size: 0.8rem;
 }
 
+.perfil-btn-new {
+    background: #4CAF50;
+    border-color: #4CAF50;
+    color: #fff;
+    font-weight: 600;
+}
+
+.perfil-btn-new:hover {
+    background: #43a047;
+    border-color: #43a047;
+}
+
 .perfil-btn.danger {
     border-color: #a33;
     color: #ff8a80;
@@ -663,9 +675,10 @@ const cancel = () => {
 
 .linked-badge {
     font-size: 0.75rem;
-    color: #f9cb28;
-    font-weight: 700;
+    color: #aaa;
+    font-weight: 600;
     letter-spacing: 0.05em;
+    text-transform: uppercase;
 }
 
 .cancel-button {

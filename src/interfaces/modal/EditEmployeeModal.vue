@@ -14,18 +14,10 @@
 
       <!-- Corpo do Modal - Dados do Usuário -->
       <div v-if="!descriptionsOnly" class="modal-body">
-        <div class="user-subtabs">
-          <button @click="activeUserSection = 'name'" :class="{ 'active': activeUserSection === 'name' }"
-            class="user-subtab-button">Nome</button>
-          <button @click="activeUserSection = 'email'" :class="{ 'active': activeUserSection === 'email' }"
-            class="user-subtab-button">E-mail</button>
-          <button @click="activeUserSection = 'password'" :class="{ 'active': activeUserSection === 'password' }"
-            class="user-subtab-button">Senha</button>
-        </div>
-        <div class="user-section" v-if="activeUserSection === 'name'">
+        <div class="user-section">
           <div class="section-header">
-            <h3 class="section-title">DADOS PESSOAIS</h3>
-            <p class="section-subtitle">INFORMAÇÕES DO NOME DO USUÁRIO</p>
+            <h3 class="section-title">DADOS DA CONTA</h3>
+            <p class="section-subtitle">NOME, E-MAIL E SENHA</p>
           </div>
           <!-- Campo Nome -->
           <div class="input-group">
@@ -48,13 +40,6 @@
               3
               caracteres</p>
           </div>
-        </div>
-
-        <div class="user-section" v-if="activeUserSection === 'email'">
-          <div class="section-header">
-            <h3 class="section-title">CONTATO</h3>
-            <p class="section-subtitle">ENDEREÇO DE E-MAIL</p>
-          </div>
           <!-- Campo E-mail -->
           <div class="input-group">
             <label class="input-label">E-MAIL</label>
@@ -75,13 +60,6 @@
             <p v-if="editedUser.email && !validateEmail(editedUser.email)" class="error-message">Por favor, insira um
               e-mail válido</p>
           </div>
-        </div>
-
-        <div class="user-section" v-if="activeUserSection === 'password'">
-          <div class="section-header">
-            <h3 class="section-title">SEGURANÇA</h3>
-            <p class="section-subtitle">ALTERAÇÃO DE SENHA</p>
-          </div>
 
           <!-- Campo Senha Atual -->
           <div class="input-group">
@@ -91,7 +69,7 @@
                 <path
                   d="M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z" />
               </svg>
-              <input v-model="currentPassword" :type="showCurrentPassword ? 'text' : 'password'" required
+              <input v-model="currentPassword" :type="showCurrentPassword ? 'text' : 'password'"
                 class="input-field" placeholder="DIGITE SUA SENHA ATUAL">
               <button @click="showCurrentPassword = !showCurrentPassword" class="password-toggle">
                 <svg class="password-icon" viewBox="0 0 24 24">
@@ -466,10 +444,10 @@
         <h2>CONFIRMAR ALTERAÇÃO</h2>
       </div>
       <div class="modal-body">
-        <p v-if="changeType === 'email'">
+        <p v-if="pendingChanges.email">
           Você está alterando seu endereço de e-mail. Um link de confirmação será enviado para o novo endereço.
         </p>
-        <p v-if="changeType === 'password'">
+        <p v-if="pendingChanges.password">
           Você está alterando sua senha. Certifique-se de que é uma senha forte e única.
         </p>
         <div class="modal-actions">
@@ -512,7 +490,7 @@ const props = defineProps({
 const emit = defineEmits(['close', 'save-user', 'delete-account'])
 
 // Dados reativos
-const activeUserSection = ref<'name' | 'email' | 'password'>('name')
+const pendingChanges = ref({ name: false, email: false, password: false })
 const editedUser = ref({
   name: props.userData?.fullName || '',
   email: props.userData?.email || '',
@@ -536,7 +514,6 @@ const nameFieldErrors = ref({
   newFullName: ''
 })
 const confirmChanges = ref(false)
-const changeType = ref('')
 
 const isDeleting = ref(false)
 const showDeleteConfirmation = ref(false)
@@ -603,18 +580,20 @@ const passwordStrengthText = computed(() => {
 })
 
 const isUserFormValid = computed(() => {
-  if (activeUserSection.value === 'name') {
-    return validateName(editedUser.value.name)
+  if (!validateName(editedUser.value.name) || !validateEmail(editedUser.value.email)) {
+    return false
   }
-  if (activeUserSection.value === 'email') {
-    return validateEmail(editedUser.value.email)
-  }
-  if (activeUserSection.value === 'password') {
-    return currentPassword.value !== '' &&
-      validatePassword(editedUser.value.password) &&
-      editedUser.value.password === editedUser.value.confirmPassword
-  }
-  return false
+
+  const wantsPasswordChange = Boolean(
+    currentPassword.value || editedUser.value.password || editedUser.value.confirmPassword
+  )
+  if (!wantsPasswordChange) return true
+
+  return (
+    currentPassword.value !== '' &&
+    editedUser.value.password.length >= 8 &&
+    editedUser.value.password === editedUser.value.confirmPassword
+  )
 })
 
 const hasChanges = computed(() => {
@@ -939,20 +918,21 @@ const closeModal = () => {
   emit('close')
 }
 
-const requestConfirmation = (type: string) => {
-  changeType.value = type
+const requestConfirmation = () => {
   confirmChanges.value = true
 }
 
-const proceedWithChange = () => {
+const proceedWithChange = async () => {
   confirmChanges.value = false
   if (!props.descriptionsOnly) {
-    if (changeType.value === 'password') {
-      changePassword()
-    } else if (changeType.value === 'name') {
-      changeUserName()
-    } else {
-      performUserSave(changeType.value as 'email')
+    if (pendingChanges.value.name) {
+      await changeUserName()
+    }
+    if (pendingChanges.value.password) {
+      await changePassword()
+    }
+    if (pendingChanges.value.email) {
+      await performUserSave('email')
     }
   }
 }
@@ -960,49 +940,45 @@ const proceedWithChange = () => {
 const saveUserChanges = async () => {
   if (isSaving.value) return
 
-  if (activeUserSection.value === 'name') {
-    if (!isUserFormValid.value) return
+  const nameChanged = editedUser.value.name !== (props.userData?.fullName || '')
+  const emailChanged = editedUser.value.email !== (props.userData?.email || '')
+  const passwordChangeRequested = Boolean(
+    currentPassword.value || editedUser.value.password || editedUser.value.confirmPassword
+  )
 
-    if (editedUser.value.name === props.userData?.fullName) {
-      resultModalTitle.value = 'NENHUMA ALTERAÇÃO'
-      resultModalMessage.value = 'O nome não foi alterado.'
-      showResultModal.value = true
-      return
+  if (passwordChangeRequested) {
+    if (!currentPassword.value) {
+      passwordFieldErrors.value.currentPassword = 'Por favor, insira sua senha atual'
     }
+    if (!editedUser.value.password || editedUser.value.password.length < 8) {
+      passwordFieldErrors.value.newPassword = 'A senha deve ter pelo menos 8 caracteres'
+    }
+    if (editedUser.value.password !== editedUser.value.confirmPassword) {
+      passwordFieldErrors.value.confirmPassword = 'As senhas não coincidem'
+    }
+  }
 
-    await changeUserName()
+  if (!isUserFormValid.value) return
+
+  if (!nameChanged && !emailChanged && !passwordChangeRequested) {
+    resultModalTitle.value = 'NENHUMA ALTERAÇÃO'
+    resultModalMessage.value = 'Nenhum dado da conta foi alterado.'
+    showResultModal.value = true
     return
   }
 
-  if (activeUserSection.value === 'email') {
-    if (!isUserFormValid.value) return
-    if (editedUser.value.email !== props.userData?.email) {
-      requestConfirmation('email')
-    } else {
-      resultModalTitle.value = 'NENHUMA ALTERAÇÃO'
-      resultModalMessage.value = 'O e-mail não foi alterado.'
-      showResultModal.value = true
-    }
+  pendingChanges.value = {
+    name: nameChanged,
+    email: emailChanged,
+    password: passwordChangeRequested,
+  }
+
+  if (emailChanged || passwordChangeRequested) {
+    requestConfirmation()
     return
   }
 
-  if (activeUserSection.value === 'password') {
-    if (!isUserFormValid.value) {
-      if (!currentPassword.value) {
-        passwordFieldErrors.value.currentPassword = 'Por favor, insira sua senha atual'
-      }
-      if (!validatePassword(editedUser.value.password)) {
-        passwordFieldErrors.value.newPassword = 'A senha deve ter pelo menos 8 caracteres'
-      }
-      if (editedUser.value.password !== editedUser.value.confirmPassword) {
-        passwordFieldErrors.value.confirmPassword = 'As senhas não coincidem'
-      }
-      return
-    }
-
-    requestConfirmation('password')
-    return
-  }
+  await changeUserName()
 }
 
 const requestAccountDeletion = () => {
@@ -2055,34 +2031,6 @@ const performUserSave = async (change: 'email') => {
   right: 0;
   height: 3px;
   background: #f9cb28;
-}
-
-.user-subtabs {
-  display: flex;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
-}
-
-.user-subtab-button {
-  padding: 0.5rem 0.75rem;
-  background: transparent;
-  border: 1px solid #333;
-  border-radius: 4px;
-  color: #aaa;
-  font-weight: 600;
-  font-size: 0.85rem;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.user-subtab-button:hover {
-  color: #f9cb28;
-  border-color: #555;
-}
-
-.user-subtab-button.active {
-  color: #f9cb28;
-  border-color: #f9cb28;
 }
 
 /* Loading overlay */

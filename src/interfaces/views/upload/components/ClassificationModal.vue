@@ -449,7 +449,7 @@ function scrollToNextPending() {
               <template #default="{ group, index }">
                 <div :data-group-key="group.descricao">
                   <TransactionGroupRow
-                    :key="`positive-${group.key || group.descricao}-${index}`"
+                    :key="`positive-${group.key || group.descricao}-${index}-${group.codigoDebito}-${group.codigoCredito}`"
                     :group="group"
                     :expanded="isGroupExpanded(group)"
                     side="positive"
@@ -489,7 +489,7 @@ function scrollToNextPending() {
               <template #default="{ group, index }">
                 <div :data-group-key="group.descricao">
                   <TransactionGroupRow
-                    :key="`negative-${group.key || group.descricao}-${index}`"
+                    :key="`negative-${group.key || group.descricao}-${index}-${group.codigoDebito}-${group.codigoCredito}`"
                     :group="group"
                     :expanded="isGroupExpanded(group)"
                     side="negative"

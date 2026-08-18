@@ -14,8 +14,8 @@ const props = defineProps<{
 const parentRef = ref<HTMLElement | null>(null)
 
 /** Initial guess only — real collapsed height comes from ResizeObserver. */
-const COLLAPSED_FALLBACK = 168
-const COLLAPSED_MIN = 120
+const COLLAPSED_FALLBACK = 132
+const COLLAPSED_MIN = 96
 /**
  * Expanded height is independent of collapsed measurement.
  * (Shrinking this with the collapsed fallback made the bottom tuck under the next card.)
@@ -123,10 +123,9 @@ watch(expandedSignature, () => {
 })
 
 watch(
-  () => props.groups.length,
+  () => props.groups,
   async () => {
     await nextTick()
-    // Full reset when the list identity/length changes (filter, new OFX, etc.).
     virtualizer.value.measure()
   }
 )
@@ -227,7 +226,7 @@ defineExpose({
 }
 
 .virtual-group-row {
-  padding-bottom: 0.55rem;
+  padding-bottom: 0.3rem;
   box-sizing: border-box;
   overflow: visible;
 }

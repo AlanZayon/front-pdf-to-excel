@@ -8,6 +8,7 @@ import { ChangeUserNameCommand } from '../../application/commands/ChangeUserName
 import type { ChangeUserNameResult } from '../../domain/models/ChangeUserNameResult'
 import { http } from '../../shared/utils/http'
 import { logger } from '../../shared/logging/logger'
+import { firstApiErrorDescription } from '../../shared/utils/errorMessages'
 
 function normalizeAuthUser(data: Record<string, unknown> | null | undefined) {
   return {
@@ -76,13 +77,18 @@ export class AuthService {
         const apiError = error.response.data;
 
         if (apiError.errors) {
+          const errors = apiError.errors as Record<string, string[]>
+          const userMessage =
+            firstApiErrorDescription(errors) || apiError.message || 'Erro ao autenticar usuário'
+          const invalidCredentials = errors.InvalidCredentials
+
           return {
             success: false,
-            message: apiError.message || 'Erro ao autenticar usuário',
-            errors: apiError.errors,
+            message: userMessage,
+            errors,
             fieldErrors: {
-              email: apiError.errors['EmailNotFound'] || apiError.errors['Email'],
-              password: apiError.errors['InvalidPassword'] || apiError.errors['Password']
+              email: errors.EmailNotFound || errors.Email,
+              password: errors.InvalidPassword || errors.Password || invalidCredentials,
             }
           };
         }

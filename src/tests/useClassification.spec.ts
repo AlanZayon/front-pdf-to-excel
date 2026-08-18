@@ -140,4 +140,50 @@ describe('useClassification', () => {
     expect(classification.individualClassifications.value.has('PIX|01/01/2025|-50')).toBe(false)
     expect(group.transacoesDetalhadas[0].hasIndividualClassification).toBe(false)
   })
+
+  it('applies generic codes onto new group objects so the UI can re-render', () => {
+    const codigoGenericoEntrada = ref('1001')
+    const codigoGenericoSaida = ref('2001')
+    const classification = useClassification({
+      ofxResponse: ref(null),
+      cnpjFormatted: ref('12345678000199'),
+      dateFilter: ref({ startDate: '', endDate: '', isActive: false }),
+      filterTransactionsByDate: (items) => items,
+      onSaved: () => undefined,
+      codigoGenericoEntrada,
+      codigoGenericoSaida,
+    })
+
+    const entrada = {
+      descricao: 'TED recebida',
+      total: 150,
+      tipo: 'POSITIVO',
+      codigoDebito: '',
+      codigoCredito: '',
+      codigosBanco: ['5'],
+      transacoesDetalhadas: [],
+    }
+    const saida = {
+      descricao: 'Pagamento',
+      total: -80,
+      tipo: 'NEGATIVO',
+      codigoDebito: '',
+      codigoCredito: '',
+      codigosBanco: ['5'],
+      transacoesDetalhadas: [],
+    }
+
+    classification.groupedTransactions.value = [entrada, saida]
+    classification.applyGenericCodes()
+
+    const [updatedEntrada, updatedSaida] = classification.groupedTransactions.value
+    expect(updatedEntrada).not.toBe(entrada)
+    expect(updatedSaida).not.toBe(saida)
+    expect(updatedEntrada.codigoCredito).toBe('1001')
+    expect(updatedEntrada.codigoDebito).toBe('5')
+    expect(updatedSaida.codigoDebito).toBe('2001')
+    expect(updatedSaida.codigoCredito).toBe('5')
+    expect(classification.isDescriptionClassified(updatedEntrada)).toBe(true)
+    expect(classification.isDescriptionClassified(updatedSaida)).toBe(true)
+  })
 })

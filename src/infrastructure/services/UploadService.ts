@@ -7,6 +7,7 @@ import { http, parseApiError } from '../../shared/utils/http'
 import { getSessionId } from '../../shared/utils/session'
 
 import { logger } from '../../shared/logging/logger'
+import { mapJobFailureMessage } from '../../shared/utils/errorMessages'
 
 
 
@@ -433,6 +434,7 @@ export class UploadService {
     }>
     TransacoesPendentes?: any[]
     cnpj: string
+    sourceJobId?: string
     dateFilter?: {
       startDate: string
       endDate: string
@@ -472,7 +474,7 @@ export class UploadService {
 
             success: false,
 
-            message: jobStatus?.message || 'Erro ao finalizar classificação',
+            message: mapJobFailureMessage(jobStatus?.message) || 'Erro ao finalizar classificação',
 
           }
 

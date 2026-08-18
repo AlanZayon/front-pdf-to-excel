@@ -8,10 +8,45 @@ export function isLinkedTax(code: string): boolean {
 }
 
 export function formatTaxName(name: string): string {
-  return name
+  const formatted = name
     .replace('INSS', 'INSS (DCTWEB)')
     .replace('SIMPLES_NACIONAL', 'SIMPLES NACIONAL')
     .replace('MULTA_JUROS', 'MULTA E JUROS')
+
+  if (name.replace(/[\s_]/g, '').toUpperCase() === 'IRRF') {
+    return 'IRRF'
+  }
+
+  return formatted
+}
+
+export function getSharedCredito(
+  taxCodes: Record<string, { debito?: string | null; credito?: string | null }>
+): string {
+  for (const entry of Object.values(taxCodes)) {
+    const credito = entry?.credito
+    if (credito && credito !== '_') return credito
+  }
+  return ''
+}
+
+export function applySharedCredito(
+  taxCodes: Record<string, { debito?: string | null; credito?: string | null }>,
+  taxCodesList: string[],
+  value: string
+): Record<string, { debito?: string | null; credito?: string | null }> {
+  const updated = { ...taxCodes }
+  const credito = value || '_'
+
+  for (const code of taxCodesList) {
+    const current = updated[code]
+    updated[code] = {
+      debito: current?.debito ?? '',
+      credito,
+    }
+  }
+
+  return updated
 }
 
 export function getDebitoValue(

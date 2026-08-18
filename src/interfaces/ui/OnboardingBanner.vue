@@ -20,10 +20,10 @@ function dismiss() {
 <template>
   <div v-if="visible" class="onboarding-banner" role="status">
     <div class="banner-content">
-      <p>
-        <strong>PDF</strong> — guias DARF/DAS convertidos automaticamente.
-        <strong>OFX</strong> — extratos bancários podem exigir classificação manual por descrição.
-      </p>
+      <div class="banner-copy">
+        <p><strong>PDF</strong> — guias DARF/DAS convertidos automaticamente.</p>
+        <p><strong>OFX</strong> — extratos bancários podem exigir classificação manual por descrição.</p>
+      </div>
       <button type="button" class="dismiss-btn" aria-label="Fechar dica" @click="dismiss">×</button>
     </div>
   </div>
@@ -44,12 +44,18 @@ function dismiss() {
   gap: 0.75rem;
 }
 
+.banner-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
 .banner-content p {
   margin: 0;
   color: #ddd;
   font-size: 0.85rem;
   line-height: 1.5;
-  flex: 1;
 }
 
 .banner-content strong {

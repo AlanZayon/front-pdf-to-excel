@@ -19,14 +19,14 @@
       </div>
 
       <!-- Mensagem de erro geral -->
-      <div v-if="authStore.error" class="error-message">
+      <div v-if="authStore.error" class="error-banner" role="alert">
         {{ authStore.error }}
       </div>
 
       <form @submit.prevent="handleLogin" class="auth-form">
         <div class="input-group">
           <label for="email" class="input-label">E-MAIL</label>
-          <div class="input-wrapper" :class="{ 'input-error': emailError }">
+          <div class="input-wrapper" :class="{ 'input-error': emailError || authStore.error }">
             <svg class="input-icon" viewBox="0 0 24 24">
               <path d="M22 6C22 4.9 21.1 4 20 4H4C2.9 4 2 4.9 2 6V18C2 19.1 2.9 20 4 20H20C21.1 20 22 19.1 22 18V6M20 6L12 11L4 6H20M20 18H4V8L12 13L20 8V18Z" />
             </svg>
@@ -45,7 +45,7 @@
 
         <div class="input-group">
           <label for="password" class="input-label">SENHA</label>
-          <div class="input-wrapper" :class="{ 'input-error': passwordError }">
+          <div class="input-wrapper" :class="{ 'input-error': passwordError || authStore.error }">
             <svg class="input-icon" viewBox="0 0 24 24">
               <path d="M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z" />
             </svg>
@@ -89,7 +89,7 @@
           <p>DIGITE SEU E-MAIL PARA RECEBER O LINK DE RECUPERAÇÃO</p>
           
           <!-- Mensagem de sucesso/erro da recuperação -->
-          <div v-if="recoveryMessage" :class="['recovery-message', recoveryMessageType]">
+          <div v-if="recoveryMessage" :class="['recovery-message', recoveryMessageType]" role="alert">
             {{ recoveryMessage }}
           </div>
           
@@ -674,23 +674,58 @@ const goToRegister = () => {
   animation: dash 1.5s ease-in-out infinite;
 }
 
-.error-text {
-  color: #ff4444;
-  font-size: 12px;
+.error-banner,
+.error-text,
+.recovery-message {
+  color: #ff4d4d;
+  font-size: 0.8rem;
   margin-top: 4px;
+  padding: 0.55rem 0.7rem;
   display: block;
+  font-family: 'Montserrat', sans-serif;
+  line-height: 1.4;
+}
+
+.error-banner {
+  margin: 0 0 1rem;
+  background: rgba(255, 77, 77, 0.12);
+  border: 1px solid rgba(255, 77, 77, 0.45);
+  border-radius: 4px;
+  padding-left: 0.75rem;
+}
+
+.error-text {
+  padding: 0;
+  padding-left: 4px;
+}
+
+.recovery-message {
+  margin-bottom: 1rem;
+  border-radius: 4px;
+}
+
+.recovery-message.error {
+  background: rgba(255, 77, 77, 0.12);
+  border: 1px solid rgba(255, 77, 77, 0.45);
+}
+
+.recovery-message.success {
+  color: #4caf50;
+  background: rgba(76, 175, 80, 0.12);
+  border: 1px solid rgba(76, 175, 80, 0.45);
 }
 
 .input-error {
-  border-color: #ff4444 !important;
+  border-color: #ff4d4d !important;
 }
 
 .input-error .input-field {
-  color: #ff4444;
+  color: #ff4d4d;
+  border-color: #ff4d4d;
 }
 
 .input-error .input-icon {
-  color: #ff4444;
+  fill: #ff4d4d;
 }
 
 @keyframes rotate {

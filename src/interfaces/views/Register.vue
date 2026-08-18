@@ -11,10 +11,14 @@
       <h1 class="auth-title">REGISTRO</h1>
       <p class="auth-subtitle">JUNTE-SE À COMUNIDADE</p>
 
+      <div v-if="formError" class="error-banner" role="alert">
+        {{ formError }}
+      </div>
+
       <form @submit.prevent="handleRegister" class="auth-form">
         <div class="input-group">
           <label for="name" class="input-label">NOME</label>
-          <div class="input-wrapper">
+          <div class="input-wrapper" :class="{ 'input-error': nameError }">
             <svg class="input-icon" viewBox="0 0 24 24">
               <path
                 d="M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z" />
@@ -27,7 +31,7 @@
 
         <div class="input-group">
           <label for="email" class="input-label">E-MAIL</label>
-          <div class="input-wrapper">
+          <div class="input-wrapper" :class="{ 'input-error': emailError }">
             <svg class="input-icon" viewBox="0 0 24 24">
               <path
                 d="M22 6C22 4.9 21.1 4 20 4H4C2.9 4 2 4.9 2 6V18C2 19.1 2.9 20 4 20H20C21.1 20 22 19.1 22 18V6M20 6L12 11L4 6H20M20 18H4V8L12 13L20 8V18Z" />
@@ -40,7 +44,7 @@
 
         <div class="input-group">
           <label for="password" class="input-label">SENHA</label>
-          <div class="input-wrapper">
+          <div class="input-wrapper" :class="{ 'input-error': passwordError }">
             <svg class="input-icon" viewBox="0 0 24 24">
               <path
                 d="M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z" />
@@ -75,7 +79,7 @@
 
         <div class="input-group">
           <label for="confirmPassword" class="input-label">CONFIRMAR SENHA</label>
-          <div class="input-wrapper">
+          <div class="input-wrapper" :class="{ 'input-error': confirmPasswordError }">
             <svg class="input-icon" viewBox="0 0 24 24">
               <path
                 d="M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z" />
@@ -121,7 +125,8 @@ import { useRouter } from 'vue-router'
 import { AuthService } from '../../infrastructure/services/AuthService'
 import { RegisterCommand } from '../../application/commands/RegisterCommand'
 import { useAuthStore } from '../../stores/authStore'
-import { notifyError, notifySuccess } from '../../shared/composables/useToast'
+import { notifySuccess } from '../../shared/composables/useToast'
+import { mapRegisterApiErrors } from '../../shared/utils/errorMessages'
 
 
 const router = useRouter()
@@ -148,6 +153,7 @@ const nameError = ref('')
 const emailError = ref('')
 const passwordError = ref('')
 const confirmPasswordError = ref('')
+const formError = ref('')
 
 // Validações de senha
 const hasMinLength = computed(() => password.value.length >= 8)
@@ -276,23 +282,20 @@ const handleRegister = async () => {
       router.push('/access');
       showSuccessNotification(result.message || 'Registro realizado com sucesso!');
     } else {
-      if (result.errors) {
-        if (result.errors['Email']) {
-          emailError.value = result.errors['Email'].join(', ');
-        }
-        if (result.errors['Password']) {
-          passwordError.value = result.errors['Password'].join(', ');
-        }
-        if (result.errors['DuplicateUserName']) {
-          emailError.value = 'Este e-mail já está em uso';
-        }
-      } else {
-        showErrorNotification(result.message || 'Erro ao realizar registro');
-      }
+      const mapped = mapRegisterApiErrors(result.errors)
+      nameError.value = mapped.name || ''
+      emailError.value = mapped.email || ''
+      passwordError.value = mapped.password || ''
+      confirmPasswordError.value = mapped.confirmPassword || ''
+      formError.value =
+        mapped.general ||
+        (!mapped.name && !mapped.email && !mapped.password && !mapped.confirmPassword
+          ? result.message || 'Erro ao realizar registro'
+          : '')
     }
   } catch (error) {
     console.error('Registration failed:', error);
-    showErrorNotification('Ocorreu um erro inesperado durante o registro');
+    formError.value = 'Ocorreu um erro inesperado durante o registro';
   } finally {
     isLoading.value = false;
   }
@@ -303,14 +306,11 @@ function resetErrors() {
   passwordError.value = '';
   confirmPasswordError.value = '';
   nameError.value = '';
+  formError.value = '';
 }
 
 function showSuccessNotification(message: string) {
   notifySuccess(message)
-}
-
-function showErrorNotification(message: string) {
-  notifyError(message)
 }
 </script>
 
@@ -579,11 +579,31 @@ function showErrorNotification(message: string) {
   color: #4CAF50;
 }
 
+.error-banner,
 .error-message {
   color: #ff4d4d;
   font-size: 0.8rem;
   margin-top: 4px;
   padding-left: 4px;
+  font-family: 'Montserrat', sans-serif;
+  line-height: 1.4;
+}
+
+.error-banner {
+  margin: 0 0 1rem;
+  padding: 0.55rem 0.75rem;
+  background: rgba(255, 77, 77, 0.12);
+  border: 1px solid rgba(255, 77, 77, 0.45);
+  border-radius: 4px;
+}
+
+.input-error .input-field {
+  border-color: #ff4d4d;
+  color: #ff4d4d;
+}
+
+.input-error .input-icon {
+  fill: #ff4d4d;
 }
 
 .auth-button {

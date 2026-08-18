@@ -134,6 +134,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  align-items: center;
   width: 100%;
   height: calc(100dvh - 16px);
   max-height: calc(100dvh - 16px);

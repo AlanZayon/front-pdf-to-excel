@@ -3,6 +3,7 @@ import { UploadService } from '../../../../infrastructure/services/UploadService
 import { ImpostoService } from '../../../../infrastructure/services/ImpostoService'
 import type { UploadResult } from '../../../../domain/models/UploadResult'
 import { notifyError, notifySuccess, notifyInfo } from '../../../../shared/composables/useToast'
+import { mapJobFailureMessage } from '../../../../shared/utils/errorMessages'
 import { useDebouncedRef } from '../../../../shared/composables/useDebouncedRef'
 import {
   groupTransactionsByDescription as buildTransactionGroups,
@@ -783,6 +784,57 @@ export function useClassification(options: {
     showSearchSection.value = !showSearchSection.value
   }
 
+  const bankCodeOf = (group: any) =>
+    String(group?.codigosBanco?.[0] ?? group?.codigoBanco ?? '').trim()
+
+  const withGenericCodes = (group: any, entrada: string, saida: string, overwriteAccountSide: boolean) => {
+    if (isDescriptionClassified(group) && !overwriteAccountSide) {
+      return { group, applied: false }
+    }
+
+    const isEntrada = group.total >= 0 || String(group.tipo || '').startsWith('POS')
+    const bank = bankCodeOf(group)
+    let codigoDebito = String(group.codigoDebito || '')
+    let codigoCredito = String(group.codigoCredito || '')
+    let applied = false
+
+    if (isEntrada) {
+      if (entrada && (overwriteAccountSide || !codigoCredito.trim())) {
+        codigoCredito = entrada
+        applied = true
+      }
+      if (!codigoDebito.trim() && bank) {
+        codigoDebito = bank
+      }
+    } else {
+      if (saida && (overwriteAccountSide || !codigoDebito.trim())) {
+        codigoDebito = saida
+        applied = true
+      }
+      if (!codigoCredito.trim() && bank) {
+        codigoCredito = bank
+      }
+    }
+
+    if (
+      codigoDebito === String(group.codigoDebito || '') &&
+      codigoCredito === String(group.codigoCredito || '')
+    ) {
+      return { group, applied: false }
+    }
+
+    return {
+      group: {
+        ...group,
+        codigoDebito,
+        codigoCredito,
+        debitoError: '',
+        creditoError: '',
+      },
+      applied,
+    }
+  }
+
   const applyGenericCodes = () => {
     const entrada = (options.codigoGenericoEntrada?.value || '').trim()
     const saida = (options.codigoGenericoSaida?.value || '').trim()
@@ -792,25 +844,16 @@ export function useClassification(options: {
     }
 
     let applied = 0
-    for (const group of groupedTransactions.value) {
-      if (isDescriptionClassified(group)) continue
-      const isEntrada = group.total >= 0 || String(group.tipo || '').startsWith('POS')
-      if (isEntrada) {
-        if (entrada && !(group.codigoCredito || '').trim()) {
-          group.codigoCredito = entrada
-          applied++
-        }
-      } else if (saida && !(group.codigoDebito || '').trim()) {
-        group.codigoDebito = saida
-        applied++
-      }
-    }
+    groupedTransactions.value = groupedTransactions.value.map((group) => {
+      const next = withGenericCodes(group, entrada, saida, false)
+      if (next.applied) applied++
+      return next.group
+    })
 
     if (applied === 0) {
       notifyInfo('Nenhum código vago para preencher com os genéricos.')
       return
     }
-    triggerGroupsUpdate(true)
     notifySuccess(`${applied} grupo(s) preenchidos com códigos genéricos.`)
   }
 
@@ -832,23 +875,15 @@ export function useClassification(options: {
       return
     }
 
+    const targetIds = new Set(targets.map((group) => groupExpandId(group)))
     let applied = 0
-    for (const group of targets) {
-      const isEntrada = group.total >= 0 || String(group.tipo || '').startsWith('POS')
-      if (isEntrada) {
-        if (entrada) {
-          group.codigoCredito = entrada
-          applied++
-        }
-      } else if (saida) {
-        group.codigoDebito = saida
-        applied++
-      }
-      group.debitoError = ''
-      group.creditoError = ''
-    }
+    groupedTransactions.value = groupedTransactions.value.map((group) => {
+      if (!targetIds.has(groupExpandId(group))) return group
+      const next = withGenericCodes(group, entrada, saida, true)
+      if (next.applied) applied++
+      return next.group
+    })
 
-    triggerGroupsUpdate(true)
     notifySuccess(
       scope === 'filtered'
         ? `${applied} grupo(s) filtrados preenchidos.`
@@ -924,6 +959,7 @@ export function useClassification(options: {
 
         const payload = {
           contractVersion: 2,
+          sourceJobId: options.ofxResponse.value?.jobId,
           groupClassifications,
           individualClassifications: individualClassificationsPayload,
           cnpj: options.cnpjFormatted.value,
@@ -1051,6 +1087,7 @@ export function useClassification(options: {
         TransacoesClassificadas: filterTransactionsByDateRange(options.ofxResponse.value?.transacoesClassificadas || []),
         Classificacoes: classifiedData,
         TransacoesPendentes: filterTransactionsByDateRange(options.ofxResponse.value?.pendingTransactions || []),
+        sourceJobId: options.ofxResponse.value?.jobId,
         cnpj: options.cnpjFormatted.value,
         dateFilter: options.dateFilter.value.isActive
           ? {
@@ -1069,7 +1106,12 @@ export function useClassification(options: {
       }
     } catch (error) {
       console.error('Erro ao salvar classificação:', error)
-      notifyError('Erro ao salvar classificação. Tente novamente.')
+      const raw = error instanceof Error ? error.message : ''
+      notifyError(
+        raw
+          ? mapJobFailureMessage(raw)
+          : 'Erro ao salvar classificação. Tente novamente.'
+      )
     } finally {
       isSavingClassification.value = false
     }
