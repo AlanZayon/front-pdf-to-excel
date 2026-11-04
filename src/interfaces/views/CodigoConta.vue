@@ -47,6 +47,21 @@
             @update:tax-codes="taxCodes = $event"
         />
 
+        <section v-if="!isLoading" class="questor-config">
+            <h2>Integração Questor SYN</h2>
+            <p class="questor-subtitle">
+                A integração Questor (plano, de/para, histórico e aprovação) é configurada por empresa em
+                <strong>Clientes → Integração Questor</strong>. O download CSV Domínio continua nesta tela.
+            </p>
+            <p v-if="!questorConfig.synConfigured" class="questor-warn">
+                Servidor sem credenciais SYN configuradas (env). O envio ficará indisponível até o admin configurar.
+            </p>
+            <p v-else class="questor-subtitle">
+                SYN do servidor OK. Abra o cliente desejado e use o menu <em>Integração Questor</em> para habilitar,
+                importar o plano e definir de/para.
+            </p>
+        </section>
+
         <!-- Ações da Página -->
         <div class="page-actions">
             <button @click="cancel" class="cancel-button" :disabled="isSaving || isLoading">
@@ -82,6 +97,7 @@ import { ref, computed, onMounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { ImpostoService } from '../../infrastructure/services/ImpostoService';
 import { PerfilService, type PerfilPlanoContas } from '../../infrastructure/services/PerfilService';
+import { QuestorService, type QuestorConfig } from '../../infrastructure/services/QuestorService';
 import { LoadImpostosCommand } from '../../application/commands/LoadImpostosCommand';
 import { UpdateImpostosCommand } from '../../application/commands/UpdateImpostosCommand';
 import type { TaxCodes } from '../../application/interfaces/TaxCodes';
@@ -97,7 +113,7 @@ const authStore = useAuthStore()
 
 onMounted(async () => {
     authStore.markPageReady()
-    await loadPerfis()
+    await Promise.all([loadPerfis(), loadQuestorConfig()])
     const queryPerfilId = Number(route.query.perfilId)
     if (Number.isFinite(queryPerfilId) && perfis.value.some((p) => p.id === queryPerfilId)) {
         selectedPerfilId.value = queryPerfilId
@@ -116,6 +132,21 @@ const isLoading = ref(true);
 const showSkipWarning = ref(false);
 const perfis = ref<PerfilPlanoContas[]>([]);
 const selectedPerfilId = ref<number | null>(null);
+const questorConfig = ref<QuestorConfig>({
+    cnpjContabilidade: '',
+    codigoHistoricoPadrao: '1',
+    usarPrefixoQ: false,
+    envioAutomatico: false,
+    synConfigured: false,
+});
+
+async function loadQuestorConfig() {
+    try {
+        questorConfig.value = await QuestorService.getConfig()
+    } catch {
+        // mantém defaults
+    }
+}
 
 const selectedPerfil = computed(() => perfis.value.find((p) => p.id === selectedPerfilId.value) ?? null);
 
@@ -659,6 +690,64 @@ const cancel = () => {
 .tax-input::-webkit-outer-spin-button {
     -webkit-appearance: none;
     margin: 0;
+}
+
+.questor-config {
+    max-width: 1040px;
+    margin: 2rem auto 0;
+    padding: 1.25rem 1.5rem;
+    border: 1px solid rgba(249, 203, 40, 0.18);
+    border-radius: 12px;
+    background: rgba(20, 20, 20, 0.55);
+    box-sizing: border-box;
+}
+
+.questor-config h2 {
+    margin: 0 0 0.35rem;
+    font-size: 1.05rem;
+    letter-spacing: 0.04em;
+    color: #f9cb28;
+}
+
+.questor-subtitle {
+    margin: 0 0 1rem;
+    color: #aaa;
+    font-size: 0.85rem;
+}
+
+.questor-warn {
+    margin: 0 0 1rem;
+    color: #ffb347;
+    font-size: 0.85rem;
+}
+
+.questor-fields {
+    display: grid;
+    gap: 0.85rem;
+    margin-bottom: 1rem;
+}
+
+.questor-fields label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    font-size: 0.8rem;
+    color: #ccc;
+}
+
+.questor-fields input[type='text'] {
+    padding: 0.65rem 0.75rem;
+    background: rgba(30, 30, 30, 0.7);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    color: #fff;
+    font-family: 'Montserrat', sans-serif;
+}
+
+.questor-check {
+    flex-direction: row !important;
+    align-items: center;
+    gap: 0.5rem !important;
 }
 
 /* Ações da página */

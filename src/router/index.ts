@@ -43,7 +43,8 @@ const router = createRouter({
     {
       path: '/clientes',
       name: 'clientes',
-      redirect: '/',
+      component: () => import('../interfaces/views/ClientesView.vue'),
+      meta: { requiresAuth: true, title: 'Clientes' }
     },
     {
       path: '/reset-password',

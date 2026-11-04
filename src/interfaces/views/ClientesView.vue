@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { vMaska } from 'maska/vue'
 import AppModal from '../ui/AppModal.vue'
+import QuestorEmpresaPanel from '../ui/QuestorEmpresaPanel.vue'
 import { ClienteService, type Cliente } from '../../infrastructure/services/ClienteService'
 import { useAuthStore } from '../../stores/authStore'
 import { useUnsavedWorkGuard } from '../../shared/composables/useUnsavedWorkGuard'
@@ -21,6 +22,8 @@ const page = ref(1)
 const pageSize = 20
 
 const showForm = ref(false)
+const showQuestor = ref(false)
+const questorClienteId = ref<number | null>(null)
 const editingId = ref<number | null>(null)
 const form = ref({ razaoSocial: '', cnpj: '', codigoBancoPadrao: '' })
 const formError = ref('')
@@ -212,6 +215,17 @@ async function deactivate(cliente: Cliente) {
 function goToTaxCodes(clienteId: number) {
   closeActionsMenu()
   router.push({ path: '/codigo', query: { clienteId: String(clienteId) } })
+}
+
+function openQuestor(cliente: Cliente) {
+  closeActionsMenu()
+  questorClienteId.value = cliente.id
+  showQuestor.value = true
+}
+
+function closeQuestor() {
+  showQuestor.value = false
+  questorClienteId.value = null
 }
 
 async function changePage(nextPage: number) {
@@ -434,6 +448,29 @@ async function changePage(nextPage: number) {
       </form>
     </AppModal>
 
+    <AppModal
+      :visible="showQuestor"
+      title-id="questor-empresa-title"
+      :panel-scroll="false"
+      @close="closeQuestor"
+    >
+      <div class="form-dialog questor-dialog">
+        <header class="form-header questor-dialog-header">
+          <div>
+            <h2 id="questor-empresa-title">Integração Questor</h2>
+            <p>Configure SYN, plano de contas e mapeamentos deste cliente.</p>
+          </div>
+          <button type="button" class="questor-close" aria-label="Fechar" @click="closeQuestor">×</button>
+        </header>
+        <div class="questor-dialog-body">
+          <QuestorEmpresaPanel v-if="questorClienteId" :cliente-id="questorClienteId" />
+        </div>
+        <footer class="form-actions questor-dialog-footer">
+          <button type="button" class="secondary-button" @click="closeQuestor">Fechar</button>
+        </footer>
+      </div>
+    </AppModal>
+
     <Teleport to="body">
       <div
         v-if="activeMenuCliente && menuAnchor"
@@ -444,6 +481,9 @@ async function changePage(nextPage: number) {
       >
         <button type="button" role="menuitem" class="menu-item" @click="openEdit(activeMenuCliente)">
           Editar
+        </button>
+        <button type="button" role="menuitem" class="menu-item" @click="openQuestor(activeMenuCliente)">
+          Integração Questor
         </button>
         <button
           type="button"
@@ -1041,6 +1081,59 @@ async function changePage(nextPage: number) {
   gap: 0.65rem;
   margin-top: 1.25rem;
   padding-top: 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.questor-dialog {
+  width: min(860px, 96vw);
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.questor-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.15rem 1.35rem 0.95rem;
+  flex-shrink: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.questor-close {
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid #333;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #ccc;
+  font-size: 1.35rem;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.questor-close:hover {
+  color: #fff;
+  border-color: #555;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.questor-dialog-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 1rem 1.35rem;
+}
+
+.questor-dialog-footer {
+  margin-top: 0;
+  flex-shrink: 0;
+  padding: 0.85rem 1.35rem 1.15rem;
+  background: #141414;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 

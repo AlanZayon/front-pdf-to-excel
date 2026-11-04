@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, toRef } from 'vue'
+import { computed, ref, toRef, watch } from 'vue'
 import AppModal from './AppModal.vue'
 import { useCsvPreview } from '../../shared/composables/useCsvPreview'
 import {
@@ -9,14 +9,19 @@ import {
   type EditableCsvField,
 } from '../../shared/utils/csvPreview'
 import { notifyError, notifySuccess } from '../../shared/composables/useToast'
+import { QuestorService } from '../../infrastructure/services/QuestorService'
+import QuestorConferenciaModal from './QuestorConferenciaModal.vue'
 
 const props = defineProps<{
   visible: boolean
   fileName?: string
   jobId?: string
+  cnpj?: string
 }>()
 
 defineEmits<{ close: [] }>()
+
+const showQuestorConferencia = ref(false)
 
 const {
   loading,
@@ -56,6 +61,24 @@ const fileKindLabel = computed(() => getFileKindLabel(props.fileName))
 const isFiltered = computed(() => searchQuery.value.trim().length > 0)
 const activeSummary = computed(() => (isFiltered.value ? filteredSummary.value : summary.value))
 
+const questorSending = ref(false)
+const questorStatus = ref<string | null>(null)
+const questorMessage = ref<string | null>(null)
+let questorPollTimer: ReturnType<typeof setTimeout> | null = null
+
+watch(
+  () => props.visible,
+  (visible) => {
+    if (!visible) {
+      stopQuestorPoll()
+      questorStatus.value = null
+      questorMessage.value = null
+    } else if (props.jobId) {
+      refreshQuestorStatus()
+    }
+  }
+)
+
 function onFieldChange(lineNumber: number, field: EditableCsvField, event: Event) {
   updateRowField(lineNumber, field, (event.target as HTMLInputElement).value)
 }
@@ -77,6 +100,44 @@ function handleViewModeClick() {
 function handleEditModeClick() {
   if (!isEditing.value) handleEnterEditMode()
 }
+
+function stopQuestorPoll() {
+  if (questorPollTimer) {
+    clearTimeout(questorPollTimer)
+    questorPollTimer = null
+  }
+}
+
+async function refreshQuestorStatus() {
+  if (!props.jobId) return
+  try {
+    const status = await QuestorService.getStatus({ jobId: props.jobId })
+    questorStatus.value = status.status
+    questorMessage.value = status.message ?? null
+    if (status.status === 'Pending' || status.status === 'Processing') {
+      stopQuestorPoll()
+      questorPollTimer = setTimeout(refreshQuestorStatus, 2000)
+    }
+  } catch {
+    // sem exportação ainda
+  }
+}
+
+function handleEnviarQuestor() {
+  if (!props.jobId) {
+    notifyError('Job não disponível para envio ao Questor.')
+    return
+  }
+  showQuestorConferencia.value = true
+}
+
+function onQuestorSent(payload: { status: string; message?: string }) {
+  questorStatus.value = payload.status
+  questorMessage.value = payload.message ?? null
+  stopQuestorPoll()
+  questorPollTimer = setTimeout(refreshQuestorStatus, 1500)
+}
+
 
 function handleExitEditMode() {
   if (!exitEditMode()) {
@@ -418,13 +479,37 @@ function handleDiscardEdits() {
       </template>
 
       <footer class="preview-footer">
-        <button type="button" class="btn-secondary" @click="$emit('close')">Fechar</button>
-        <button type="button" class="btn-primary" :disabled="loading || !!error" @click="handleDownload">
-          {{ isDirty ? 'Baixar CSV editado' : 'Baixar CSV' }}
-        </button>
+        <div class="preview-footer-left">
+          <span v-if="questorStatus" class="questor-badge" :data-status="questorStatus">
+            Questor: {{ questorStatus }}{{ questorMessage ? ` — ${questorMessage}` : '' }}
+          </span>
+        </div>
+        <div class="preview-footer-right">
+          <button type="button" class="btn-secondary" @click="$emit('close')">Fechar</button>
+          <button
+            type="button"
+            class="btn-questor"
+            :disabled="loading || !!error || !jobId || questorSending"
+            @click="handleEnviarQuestor"
+          >
+            {{ questorSending ? 'Enviando...' : 'Enviar ao Questor' }}
+          </button>
+          <button type="button" class="btn-primary" :disabled="loading || !!error" @click="handleDownload">
+            {{ isDirty ? 'Baixar CSV editado' : 'Baixar CSV' }}
+          </button>
+        </div>
       </footer>
     </div>
   </AppModal>
+
+  <QuestorConferenciaModal
+    v-if="showQuestorConferencia && jobId"
+    :visible="showQuestorConferencia"
+    :job-id="jobId"
+    :cnpj="cnpj"
+    @close="showQuestorConferencia = false"
+    @sent="onQuestorSent"
+  />
 </template>
 
 <style scoped>
@@ -1045,7 +1130,8 @@ function handleDiscardEdits() {
 
 .preview-footer {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
   gap: 0.65rem;
   padding: 0.65rem 1rem;
   border-top: 1px solid #2a2a2a;
@@ -1054,6 +1140,53 @@ function handleDiscardEdits() {
   position: relative;
   z-index: 2;
   box-shadow: 0 -8px 16px rgba(0, 0, 0, 0.35);
+  flex-wrap: wrap;
+}
+
+.preview-footer-left {
+  flex: 1;
+  min-width: 0;
+}
+
+.preview-footer-right {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.questor-badge {
+  display: inline-block;
+  font-size: 0.75rem;
+  color: #ccc;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.questor-badge[data-status='Enviado'],
+.questor-badge[data-status='Importado'] {
+  color: #7dcea0;
+}
+
+.questor-badge[data-status='Erro'] {
+  color: #f1948a;
+}
+
+.btn-questor {
+  background: transparent;
+  border: 1px solid #f9cb28;
+  color: #f9cb28;
+  padding: 0.55rem 1rem;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-questor:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .btn-secondary {

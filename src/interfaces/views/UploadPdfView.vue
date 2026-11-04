@@ -32,6 +32,12 @@
           PLANO DE CONTAS
           <span v-if="taxCodesIncomplete" class="item-badge">!</span>
         </button>
+        <button class="user-menu-item" type="button" role="menuitem" @click="router.push('/clientes'); showUserMenu = false">
+          <svg class="user-menu-icon" viewBox="0 0 24 24">
+            <path d="M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z" />
+          </svg>
+          CLIENTES
+        </button>
         <button class="user-menu-item" type="button" role="menuitem" @click="router.push('/descricoes'); showUserMenu = false">
           <svg class="user-menu-icon" viewBox="0 0 24 24">
             <path d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z" />
@@ -186,6 +192,15 @@
           <button type="button" class="preview-button" @click="openSingleCsvPreview">
             PRÉ-VISUALIZAR
           </button>
+          <button
+            type="button"
+            class="preview-button questor-send-button"
+            :disabled="isProcessingJob || !lastCompletedJobId"
+            @click="handleEnviarQuestor"
+          >
+            ENVIAR AO QUESTOR
+          </button>
+          <p v-if="questorStatusLabel" class="questor-status-label">{{ questorStatusLabel }}</p>
         </div>
 
         <section v-if="conversionHistory.length > 0" class="history-section">
@@ -204,7 +219,17 @@
       :visible="showCsvPreview"
       :file-name="csvPreviewFileName"
       :job-id="csvPreviewJobId"
+      :cnpj="cnpj || undefined"
       @close="closeCsvPreview"
+    />
+
+    <QuestorConferenciaModal
+      v-if="showQuestorConferencia && questorConferenciaJobId"
+      :visible="showQuestorConferencia"
+      :job-id="questorConferenciaJobId"
+      :cnpj="cnpj || undefined"
+      @close="showQuestorConferencia = false"
+      @sent="onQuestorSent"
     />
 
     <EditEmployeeModal
@@ -349,6 +374,8 @@ import { getDownloadButtonLabel, formatSuccessMessage } from '../../shared/utils
 import { mapApiErrorToUserMessage } from '../../shared/utils/errorMessages'
 import { PerfilService, type PerfilPlanoContas } from '../../infrastructure/services/PerfilService'
 import { HistoryService } from '../../infrastructure/services/HistoryService'
+import { QuestorService } from '../../infrastructure/services/QuestorService'
+import QuestorConferenciaModal from '../ui/QuestorConferenciaModal.vue'
 import {
   useJobQueue,
   type QueueItem,
@@ -407,6 +434,10 @@ const taxCodesIncomplete = ref(false)
 const showCsvPreview = ref(false)
 const csvPreviewFileName = ref<string | undefined>()
 const csvPreviewJobId = ref<string | undefined>()
+const questorStatusLabel = ref<string | null>(null)
+const showQuestorConferencia = ref(false)
+const questorConferenciaJobId = ref<string | null>(null)
+let questorPollTimer: ReturnType<typeof setTimeout> | null = null
 const draftRestored = ref(false)
 const classificationPaused = ref(false)
 const selectedPerfilId = ref<number | null>(null)
@@ -533,6 +564,54 @@ const ofxResponse = shallowRef<any>(null)
 const isProcessingOfx = ref(false)
 const cnpj = ref('')
 const bankCode = ref('')
+
+const lastCompletedJobId = computed(() => {
+  return (
+    currentJobId.value ??
+    (uploadResult.value?.success && 'jobId' in uploadResult.value
+      ? uploadResult.value.jobId
+      : undefined)
+  )
+})
+
+function stopQuestorPoll() {
+  if (questorPollTimer) {
+    clearTimeout(questorPollTimer)
+    questorPollTimer = null
+  }
+}
+
+async function refreshQuestorStatus(jobId: string) {
+  try {
+    const status = await QuestorService.getStatus({ jobId })
+    questorStatusLabel.value = `Questor: ${status.status}${status.message ? ` — ${status.message}` : ''}`
+    if (status.status === 'Pending' || status.status === 'Processing') {
+      stopQuestorPoll()
+      questorPollTimer = setTimeout(() => refreshQuestorStatus(jobId), 2000)
+    }
+  } catch {
+    // sem exportação
+  }
+}
+
+function handleEnviarQuestor() {
+  const jobId = lastCompletedJobId.value
+  if (!jobId) {
+    notifyError('Job não disponível para envio ao Questor.')
+    return
+  }
+  questorConferenciaJobId.value = jobId
+  showQuestorConferencia.value = true
+}
+
+function onQuestorSent(payload: { status: string; message?: string }) {
+  questorStatusLabel.value = `Questor: ${payload.status}${payload.message ? ` — ${payload.message}` : ''}`
+  const jobId = questorConferenciaJobId.value
+  if (jobId) {
+    stopQuestorPoll()
+    questorPollTimer = setTimeout(() => refreshQuestorStatus(jobId), 1500)
+  }
+}
 
 const cnpjFormatted = computed(() => cnpj.value.replace(/\D/g, ''))
 
@@ -1661,6 +1740,12 @@ const proceedWithOfxProcessing = async (): Promise<void> => {
   flex-direction: column;
   gap: 0.75rem;
   margin-top: 1rem;
+}
+
+.questor-status-label {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #aaa;
 }
 
 .download-actions .download-button,
